@@ -1,0 +1,73 @@
+package app
+
+import (
+	"bytes"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+	chimiddleware "github.com/go-chi/chi/v5/middleware"
+)
+
+func TestNewRouterInfo(t *testing.T) {
+	t.Parallel()
+
+	router := NewRouter(slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	req := httptest.NewRequest(http.MethodGet, "/_info", nil)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, rec.Code)
+	}
+
+	if got := rec.Header().Get("Content-Type"); got != "application/json" {
+		t.Fatalf("expected Content-Type application/json, got %q", got)
+	}
+
+	if got := rec.Body.String(); got != "{\"status\":\"ok\"}\n" {
+		t.Fatalf("unexpected body: %q", got)
+	}
+}
+
+func TestAccessLogLogsRecoveredPanic(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+
+	router := chi.NewRouter()
+	router.Use(chimiddleware.RequestID)
+	router.Use(AccessLog(logger))
+	router.Use(chimiddleware.Recoverer)
+	router.Get("/panic", func(_ http.ResponseWriter, _ *http.Request) {
+		panic("boom")
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/panic", nil)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, rec.Code)
+	}
+
+	output := logs.String()
+	if !strings.Contains(output, "\"msg\":\"http panic recovered\"") {
+		t.Fatalf("expected panic log entry, got %q", output)
+	}
+
+	if !strings.Contains(output, "\"msg\":\"http request\"") {
+		t.Fatalf("expected request log entry, got %q", output)
+	}
+
+	if !strings.Contains(output, "\"status\":500") {
+		t.Fatalf("expected status 500 in request log, got %q", output)
+	}
+}
