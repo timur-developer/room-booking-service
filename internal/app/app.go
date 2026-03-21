@@ -8,25 +8,55 @@ import (
 	"net/http"
 
 	"test-backend-1-timur-developer/internal/config"
+	"test-backend-1-timur-developer/internal/platform/clock"
+	platformjwt "test-backend-1-timur-developer/internal/platform/jwt"
+	"test-backend-1-timur-developer/internal/platform/postgres"
+	"test-backend-1-timur-developer/internal/repository"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type App struct {
-	logger *slog.Logger
-	server *http.Server
-	config config.Config
+	logger     *slog.Logger
+	server     *http.Server
+	config     config.Config
+	db         *pgxpool.Pool
+	clock      clock.Clock
+	jwtService *platformjwt.Service
+	userRepo   *repository.UserRepository
 }
 
-func New(cfg config.Config, logger *slog.Logger) *App {
-	router := NewRouter(logger)
+func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, error) {
+	appClock := clock.RealClock{}
+
+	db, err := postgres.NewPool(ctx, cfg.DBDSN)
+	if err != nil {
+		return nil, fmt.Errorf("init postgres: %w", err)
+	}
+
+	if err := postgres.EnsureSchema(ctx, db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("ensure schema: %w", err)
+	}
+
+	userRepo := repository.NewUserRepository(db)
+	jwtService := platformjwt.NewService(cfg.JWTSecret, cfg.JWTTTL, appClock)
+	router := NewRouter(logger, Authenticator(jwtService))
 
 	return &App{
-		logger: logger,
-		server: NewServer(cfg, router),
-		config: cfg,
-	}
+		logger:     logger,
+		server:     NewServer(cfg, router),
+		config:     cfg,
+		db:         db,
+		clock:      appClock,
+		jwtService: jwtService,
+		userRepo:   userRepo,
+	}, nil
 }
 
 func (a *App) Run(ctx context.Context) error {
+	defer a.db.Close()
+
 	errCh := make(chan error, 1)
 
 	go func() {

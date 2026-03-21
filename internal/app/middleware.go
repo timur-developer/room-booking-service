@@ -1,11 +1,16 @@
 package app
 
 import (
+	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
+
+	platformjwt "test-backend-1-timur-developer/internal/platform/jwt"
 )
 
 type accessLogFormatter struct {
@@ -49,4 +54,64 @@ func (e *accessLogEntry) Panic(v interface{}, stack []byte) {
 
 func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 	return chimiddleware.RequestLogger(&accessLogFormatter{logger: logger})
+}
+
+type tokenParser interface {
+	ParseToken(token string) (platformjwt.Claims, error)
+}
+
+func Authenticator(parser tokenParser) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			header := strings.TrimSpace(r.Header.Get("Authorization"))
+			if header == "" {
+				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+				return
+			}
+
+			parts := strings.SplitN(header, " ", 2)
+			if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || strings.TrimSpace(parts[1]) == "" {
+				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+				return
+			}
+
+			claims, err := parser.ParseToken(parts[1])
+			if err != nil {
+				if errors.Is(err, platformjwt.ErrInvalidToken) {
+					writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+					return
+				}
+
+				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+				return
+			}
+
+			ctx := WithAuthSubject(r.Context(), AuthSubject{
+				UserID: claims.UserID,
+				Role:   claims.Role,
+			})
+
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+type errorResponse struct {
+	Error errorBody `json:"error"`
+}
+
+type errorBody struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(errorResponse{
+		Error: errorBody{
+			Code:    code,
+			Message: message,
+		},
+	})
 }

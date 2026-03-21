@@ -10,7 +10,7 @@ import (
 	"test-backend-1-timur-developer/internal/handler"
 )
 
-func NewRouter(logger *slog.Logger) http.Handler {
+func NewRouter(logger *slog.Logger, authMiddleware func(http.Handler) http.Handler) http.Handler {
 	router := chi.NewRouter()
 
 	router.Use(chimiddleware.RequestID)
@@ -18,6 +18,12 @@ func NewRouter(logger *slog.Logger) http.Handler {
 	router.Use(chimiddleware.Recoverer)
 
 	router.Get("/_info", handler.Info(logger))
+
+	if authMiddleware != nil {
+		router.Group(func(r chi.Router) {
+			r.Use(authMiddleware)
+		})
+	}
 
 	return router
 }

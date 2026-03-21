@@ -16,7 +16,7 @@ import (
 func TestNewRouterInfo(t *testing.T) {
 	t.Parallel()
 
-	router := NewRouter(slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	router := NewRouter(slog.New(slog.NewJSONHandler(io.Discard, nil)), nil)
 	req := httptest.NewRequest(http.MethodGet, "/_info", nil)
 	rec := httptest.NewRecorder()
 

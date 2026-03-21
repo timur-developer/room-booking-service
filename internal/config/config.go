@@ -12,6 +12,7 @@ const (
 	defaultHTTPAddr        = ":8080"
 	defaultLogLevel        = "info"
 	defaultShutdownTimeout = 10 * time.Second
+	defaultJWTTTL          = 24 * time.Hour
 )
 
 type Config struct {
@@ -19,6 +20,8 @@ type Config struct {
 	LogLevel        slog.Level
 	ShutdownTimeout time.Duration
 	DBDSN           string
+	JWTSecret       string
+	JWTTTL          time.Duration
 }
 
 func Load() (Config, error) {
@@ -32,11 +35,28 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("parse APP_SHUTDOWN_TIMEOUT: %w", err)
 	}
 
+	jwtTTL, err := parseDuration(getEnv("APP_JWT_TTL", defaultJWTTTL.String()))
+	if err != nil {
+		return Config{}, fmt.Errorf("parse APP_JWT_TTL: %w", err)
+	}
+
+	dbDSN, err := getRequiredEnv("APP_DB_DSN")
+	if err != nil {
+		return Config{}, err
+	}
+
+	jwtSecret, err := getRequiredEnv("APP_JWT_SECRET")
+	if err != nil {
+		return Config{}, err
+	}
+
 	return Config{
 		HTTPAddr:        getEnv("APP_HTTP_ADDR", defaultHTTPAddr),
 		LogLevel:        logLevel,
 		ShutdownTimeout: shutdownTimeout,
-		DBDSN:           getEnv("APP_DB_DSN", ""),
+		DBDSN:           dbDSN,
+		JWTSecret:       jwtSecret,
+		JWTTTL:          jwtTTL,
 	}, nil
 }
 
@@ -47,6 +67,15 @@ func getEnv(key, fallback string) string {
 	}
 
 	return value
+}
+
+func getRequiredEnv(key string) (string, error) {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return "", fmt.Errorf("%s is required", key)
+	}
+
+	return value, nil
 }
 
 func parseDuration(value string) (time.Duration, error) {
