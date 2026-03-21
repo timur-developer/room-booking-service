@@ -8,10 +8,12 @@ import (
 	"net/http"
 
 	"test-backend-1-timur-developer/internal/config"
+	"test-backend-1-timur-developer/internal/handler"
 	"test-backend-1-timur-developer/internal/platform/clock"
 	platformjwt "test-backend-1-timur-developer/internal/platform/jwt"
 	"test-backend-1-timur-developer/internal/platform/postgres"
 	"test-backend-1-timur-developer/internal/repository"
+	"test-backend-1-timur-developer/internal/usecase"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -41,7 +43,10 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 
 	userRepo := repository.NewUserRepository(db)
 	jwtService := platformjwt.NewService(cfg.JWTSecret, cfg.JWTTTL, appClock)
-	router := NewRouter(logger, Authenticator(jwtService))
+	authUsecase := usecase.NewAuthUsecase(userRepo, jwtService)
+	infoHandler := handler.Info(logger)
+	dummyLoginHandler := handler.DummyLogin(logger, authUsecase)
+	router := NewRouter(logger, Authenticator(jwtService), infoHandler, dummyLoginHandler)
 
 	return &App{
 		logger:     logger,

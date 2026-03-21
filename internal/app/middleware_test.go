@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"test-backend-1-timur-developer/internal/handler"
 	platformjwt "test-backend-1-timur-developer/internal/platform/jwt"
 )
 
@@ -116,9 +117,14 @@ func TestAuthenticatorSuccess(t *testing.T) {
 func TestNewRouterWithAuthMiddlewareStillServesInfo(t *testing.T) {
 	t.Parallel()
 
-	router := NewRouter(slog.New(slog.NewJSONHandler(io.Discard, nil)), Authenticator(stubTokenParser{
-		err: errors.New("should not be called"),
-	}))
+	router := NewRouter(
+		slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		Authenticator(stubTokenParser{err: errors.New("should not be called")}),
+		handler.Info(slog.New(slog.NewJSONHandler(io.Discard, nil))),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
+	)
 	req := httptest.NewRequest(http.MethodGet, "/_info", nil)
 	rec := httptest.NewRecorder()
 

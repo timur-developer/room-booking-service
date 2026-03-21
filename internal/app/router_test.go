@@ -11,12 +11,21 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
+
+	"test-backend-1-timur-developer/internal/handler"
 )
 
 func TestNewRouterInfo(t *testing.T) {
 	t.Parallel()
 
-	router := NewRouter(slog.New(slog.NewJSONHandler(io.Discard, nil)), nil)
+	router := NewRouter(
+		slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		nil,
+		handler.Info(slog.New(slog.NewJSONHandler(io.Discard, nil))),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
+	)
 	req := httptest.NewRequest(http.MethodGet, "/_info", nil)
 	rec := httptest.NewRecorder()
 
@@ -32,6 +41,66 @@ func TestNewRouterInfo(t *testing.T) {
 
 	if got := rec.Body.String(); got != "{\"status\":\"ok\"}\n" {
 		t.Fatalf("unexpected body: %q", got)
+	}
+}
+
+func TestNewRouterDummyLoginIsPublic(t *testing.T) {
+	t.Parallel()
+
+	router := NewRouter(
+		slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		nil,
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("{\"token\":\"test-token\"}\n"))
+		}),
+	)
+	req := httptest.NewRequest(http.MethodPost, "/dummyLogin", nil)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, rec.Code)
+	}
+}
+
+func TestNewRouterPublicRoutesBypassAuthMiddleware(t *testing.T) {
+	t.Parallel()
+
+	middlewareCalls := 0
+	authMiddleware := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			middlewareCalls++
+			next.ServeHTTP(w, r)
+		})
+	}
+
+	router := NewRouter(
+		slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		authMiddleware,
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+	)
+
+	infoReq := httptest.NewRequest(http.MethodGet, "/_info", nil)
+	infoRec := httptest.NewRecorder()
+	router.ServeHTTP(infoRec, infoReq)
+
+	dummyLoginReq := httptest.NewRequest(http.MethodPost, "/dummyLogin", nil)
+	dummyLoginRec := httptest.NewRecorder()
+	router.ServeHTTP(dummyLoginRec, dummyLoginReq)
+
+	if middlewareCalls != 0 {
+		t.Fatalf("expected auth middleware not to be called, got %d calls", middlewareCalls)
 	}
 }
 
