@@ -25,6 +25,12 @@ func TestNewRouterInfo(t *testing.T) {
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 		}),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
 	)
 	req := httptest.NewRequest(http.MethodGet, "/_info", nil)
 	rec := httptest.NewRecorder()
@@ -58,6 +64,12 @@ func TestNewRouterDummyLoginIsPublic(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte("{\"token\":\"test-token\"}\n"))
 		}),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
 	)
 	req := httptest.NewRequest(http.MethodPost, "/dummyLogin", nil)
 	rec := httptest.NewRecorder()
@@ -89,6 +101,12 @@ func TestNewRouterPublicRoutesBypassAuthMiddleware(t *testing.T) {
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
 		}),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
 	)
 
 	infoReq := httptest.NewRequest(http.MethodGet, "/_info", nil)
@@ -101,6 +119,47 @@ func TestNewRouterPublicRoutesBypassAuthMiddleware(t *testing.T) {
 
 	if middlewareCalls != 0 {
 		t.Fatalf("expected auth middleware not to be called, got %d calls", middlewareCalls)
+	}
+}
+
+func TestNewRouterRoomsRoutesUseAuthMiddleware(t *testing.T) {
+	t.Parallel()
+
+	middlewareCalls := 0
+	authMiddleware := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			middlewareCalls++
+			next.ServeHTTP(w, r)
+		})
+	}
+
+	router := NewRouter(
+		slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		authMiddleware,
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusCreated)
+		}),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+	)
+
+	createReq := httptest.NewRequest(http.MethodPost, "/rooms/create", nil)
+	createRec := httptest.NewRecorder()
+	router.ServeHTTP(createRec, createReq)
+
+	listReq := httptest.NewRequest(http.MethodGet, "/rooms/list", nil)
+	listRec := httptest.NewRecorder()
+	router.ServeHTTP(listRec, listReq)
+
+	if middlewareCalls != 2 {
+		t.Fatalf("expected auth middleware to be called twice, got %d", middlewareCalls)
 	}
 }
 

@@ -26,6 +26,7 @@ type App struct {
 	clock      clock.Clock
 	jwtService *platformjwt.Service
 	userRepo   *repository.UserRepository
+	roomRepo   *repository.RoomRepository
 }
 
 func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, error) {
@@ -42,11 +43,15 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	}
 
 	userRepo := repository.NewUserRepository(db)
+	roomRepo := repository.NewRoomRepository(db)
 	jwtService := platformjwt.NewService(cfg.JWTSecret, cfg.JWTTTL, appClock)
 	authUsecase := usecase.NewAuthUsecase(userRepo, jwtService)
+	roomUsecase := usecase.NewRoomUsecase(roomRepo, roomRepo)
 	infoHandler := handler.Info(logger)
 	dummyLoginHandler := handler.DummyLogin(logger, authUsecase)
-	router := NewRouter(logger, Authenticator(jwtService), infoHandler, dummyLoginHandler)
+	createRoomHandler := handler.CreateRoom(logger, roomUsecase)
+	listRoomsHandler := handler.ListRooms(logger, roomUsecase)
+	router := NewRouter(logger, Authenticator(jwtService), infoHandler, dummyLoginHandler, createRoomHandler, listRoomsHandler)
 
 	return &App{
 		logger:     logger,
@@ -56,6 +61,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		clock:      appClock,
 		jwtService: jwtService,
 		userRepo:   userRepo,
+		roomRepo:   roomRepo,
 	}, nil
 }
 

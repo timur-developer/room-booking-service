@@ -10,6 +10,7 @@ import (
 
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
 
+	"test-backend-1-timur-developer/internal/authctx"
 	platformjwt "test-backend-1-timur-developer/internal/platform/jwt"
 )
 
@@ -86,7 +87,7 @@ func Authenticator(parser tokenParser) func(http.Handler) http.Handler {
 				return
 			}
 
-			ctx := WithAuthSubject(r.Context(), AuthSubject{
+			ctx := authctx.WithSubject(r.Context(), authctx.Subject{
 				UserID: claims.UserID,
 				Role:   claims.Role,
 			})

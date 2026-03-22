@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"test-backend-1-timur-developer/internal/authctx"
 	"test-backend-1-timur-developer/internal/handler"
 	platformjwt "test-backend-1-timur-developer/internal/platform/jwt"
 )
@@ -91,7 +92,7 @@ func TestAuthenticatorSuccess(t *testing.T) {
 			Role:   "admin",
 		},
 	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		subject, ok := AuthSubjectFromContext(r.Context())
+		subject, ok := authctx.SubjectFromContext(r.Context())
 		if !ok {
 			t.Fatal("expected auth subject in context")
 		}
@@ -121,6 +122,12 @@ func TestNewRouterWithAuthMiddlewareStillServesInfo(t *testing.T) {
 		slog.New(slog.NewJSONHandler(io.Discard, nil)),
 		Authenticator(stubTokenParser{err: errors.New("should not be called")}),
 		handler.Info(slog.New(slog.NewJSONHandler(io.Discard, nil))),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 		}),

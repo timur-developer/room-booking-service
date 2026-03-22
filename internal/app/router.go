@@ -13,6 +13,8 @@ func NewRouter(
 	authMiddleware func(http.Handler) http.Handler,
 	infoHandler http.Handler,
 	dummyLoginHandler http.Handler,
+	createRoomHandler http.Handler,
+	listRoomsHandler http.Handler,
 ) http.Handler {
 	router := chi.NewRouter()
 
@@ -26,6 +28,8 @@ func NewRouter(
 	if authMiddleware != nil {
 		router.Group(func(r chi.Router) {
 			r.Use(authMiddleware)
+			r.Method(http.MethodPost, "/rooms/create", createRoomHandler)
+			r.Method(http.MethodGet, "/rooms/list", listRoomsHandler)
 		})
 	}
 
