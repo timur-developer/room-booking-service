@@ -43,6 +43,34 @@ func TestNewRouterInfo(t *testing.T) {
 	}
 }
 
+func TestNewRouterInfoAcceptsPost(t *testing.T) {
+	t.Parallel()
+
+	router := NewRouter(
+		slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		nil,
+		handler.Info(slog.New(slog.NewJSONHandler(io.Discard, nil))),
+		nil,
+		nil,
+	)
+	req := httptest.NewRequest(http.MethodPost, "/_info", nil)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, rec.Code)
+	}
+
+	if got := rec.Header().Get("Content-Type"); got != "application/json" {
+		t.Fatalf("expected Content-Type application/json, got %q", got)
+	}
+
+	if got := rec.Body.String(); got != "{\"status\":\"ok\"}\n" {
+		t.Fatalf("unexpected body: %q", got)
+	}
+}
+
 func TestNewRouterDummyLoginIsPublic(t *testing.T) {
 	t.Parallel()
 

@@ -18,3 +18,11 @@ type Schedule struct {
 	EndTime    string
 	CreatedAt  time.Time
 }
+
+type Slot struct {
+	ID         string
+	RoomID     string
+	ScheduleID string
+	Start      time.Time
+	End        time.Time
+}

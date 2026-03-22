@@ -46,7 +46,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	roomRepo := repository.NewRoomRepository(db)
 	jwtService := platformjwt.NewService(cfg.JWTSecret, cfg.JWTTTL, appClock)
 	authUsecase := usecase.NewAuthUsecase(userRepo, jwtService)
-	roomUsecase := usecase.NewRoomUsecase(roomRepo, roomRepo, roomRepo)
+	roomUsecase := usecase.NewRoomUsecase(roomRepo, roomRepo, roomRepo, roomRepo, roomRepo, roomRepo, appClock)
 	infoHandler := handler.Info(logger)
 	authHandler := handler.NewAuthHandler(authUsecase, logger)
 	roomHandler := handler.NewRoomHandler(roomUsecase, logger)

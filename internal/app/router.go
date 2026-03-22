@@ -21,7 +21,7 @@ func NewRouter(
 	router.Use(AccessLog(logger))
 	router.Use(chimiddleware.Recoverer)
 
-	router.Method(http.MethodGet, "/_info", infoHandler)
+	router.Handle("/_info", infoHandler)
 	if registerPublicRoutes != nil {
 		registerPublicRoutes(router)
 	}
