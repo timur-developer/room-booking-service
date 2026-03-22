@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,10 +9,13 @@ import (
 
 	"test-backend-1-timur-developer/internal/model"
 	"test-backend-1-timur-developer/internal/usecase"
+
+	"github.com/go-chi/chi/v5"
 )
 
-type authUsecase interface {
-	DummyLogin(ctx context.Context, role string) (string, error)
+type AuthHandler struct {
+	authUsecase usecase.AuthUsecase
+	logger      *slog.Logger
 }
 
 type dummyLoginRequest struct {
@@ -24,42 +26,51 @@ type dummyLoginResponse struct {
 	Token string `json:"token"`
 }
 
-func DummyLogin(logger *slog.Logger, authUsecase authUsecase) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var request dummyLoginRequest
+func NewAuthHandler(authUsecase usecase.AuthUsecase, logger *slog.Logger) *AuthHandler {
+	return &AuthHandler{
+		authUsecase: authUsecase,
+		logger:      logger,
+	}
+}
 
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
+func (h *AuthHandler) RegisterPublic(r chi.Router) {
+	r.Method(http.MethodPost, "/dummyLogin", http.HandlerFunc(h.DummyLogin))
+}
 
-		if err := decoder.Decode(&request); err != nil {
+func (h *AuthHandler) DummyLogin(w http.ResponseWriter, r *http.Request) {
+	var request dummyLoginRequest
+
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(&request); err != nil {
+		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		return
+	}
+
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		return
+	}
+
+	if _, ok := model.ParseRole(request.Role); !ok {
+		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		return
+	}
+
+	token, err := h.authUsecase.DummyLogin(r.Context(), request.Role)
+	if err != nil {
+		if errors.Is(err, usecase.ErrInvalidRole) {
 			_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 			return
 		}
 
-		if err := decoder.Decode(&struct{}{}); err != io.EOF {
-			_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
-			return
-		}
+		h.logger.Error("dummy login failed", slog.Any("error", err), slog.String("role", request.Role))
+		_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
+		return
+	}
 
-		if _, ok := model.ParseRole(request.Role); !ok {
-			_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
-			return
-		}
-
-		token, err := authUsecase.DummyLogin(r.Context(), request.Role)
-		if err != nil {
-			if errors.Is(err, usecase.ErrInvalidRole) {
-				_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
-				return
-			}
-
-			logger.Error("dummy login failed", slog.Any("error", err), slog.String("role", request.Role))
-			_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
-			return
-		}
-
-		if err := writeJSON(w, http.StatusOK, dummyLoginResponse{Token: token}); err != nil {
-			logger.Error("encode dummy login response", slog.Any("error", err))
-		}
+	if err := writeJSON(w, http.StatusOK, dummyLoginResponse{Token: token}); err != nil {
+		h.logger.Error("encode dummy login response", slog.Any("error", err))
 	}
 }

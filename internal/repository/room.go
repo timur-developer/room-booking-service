@@ -2,10 +2,12 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"test-backend-1-timur-developer/internal/model"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -63,4 +65,39 @@ func (r *RoomRepository) List(ctx context.Context) ([]model.Room, error) {
 	}
 
 	return rooms, nil
+}
+
+func (r *RoomRepository) CreateSchedule(ctx context.Context, schedule model.Schedule) (model.Schedule, error) {
+	const query = `
+		INSERT INTO room_schedules (id, room_id, days_of_week, start_time, end_time)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING created_at
+	`
+
+	createdSchedule := schedule
+
+	err := r.pool.QueryRow(
+		ctx,
+		query,
+		schedule.ID,
+		schedule.RoomID,
+		schedule.DaysOfWeek,
+		schedule.StartTime,
+		schedule.EndTime,
+	).Scan(&createdSchedule.CreatedAt)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) {
+			switch pgErr.ConstraintName {
+			case "room_schedules_room_id_key":
+				return model.Schedule{}, model.ErrScheduleExists
+			case "room_schedules_room_id_fkey":
+				return model.Schedule{}, model.ErrRoomNotFound
+			}
+		}
+
+		return model.Schedule{}, fmt.Errorf("create schedule: %w", err)
+	}
+
+	return createdSchedule, nil
 }

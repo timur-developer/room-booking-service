@@ -33,12 +33,12 @@ func TestDummyLoginSuccess(t *testing.T) {
 	t.Parallel()
 
 	authUsecase := &stubAuthUsecase{token: "test-token"}
-	handler := DummyLogin(slog.New(slog.NewJSONHandler(io.Discard, nil)), authUsecase)
+	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 
 	req := httptest.NewRequest(http.MethodPost, "/dummyLogin", strings.NewReader(`{"role":"admin"}`))
 	rec := httptest.NewRecorder()
 
-	handler.ServeHTTP(rec, req)
+	authHandler.DummyLogin(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected status %d, got %d", http.StatusOK, rec.Code)
@@ -60,12 +60,12 @@ func TestDummyLoginSuccess(t *testing.T) {
 func TestDummyLoginMalformedJSON(t *testing.T) {
 	t.Parallel()
 
-	handler := DummyLogin(slog.New(slog.NewJSONHandler(io.Discard, nil)), &stubAuthUsecase{})
+	authHandler := NewAuthHandler(&stubAuthUsecase{}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 
 	req := httptest.NewRequest(http.MethodPost, "/dummyLogin", strings.NewReader(`{"role":`))
 	rec := httptest.NewRecorder()
 
-	handler.ServeHTTP(rec, req)
+	authHandler.DummyLogin(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
@@ -80,12 +80,12 @@ func TestDummyLoginMissingRole(t *testing.T) {
 	t.Parallel()
 
 	authUsecase := &stubAuthUsecase{}
-	handler := DummyLogin(slog.New(slog.NewJSONHandler(io.Discard, nil)), authUsecase)
+	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 
 	req := httptest.NewRequest(http.MethodPost, "/dummyLogin", strings.NewReader(`{}`))
 	rec := httptest.NewRecorder()
 
-	handler.ServeHTTP(rec, req)
+	authHandler.DummyLogin(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
@@ -100,12 +100,12 @@ func TestDummyLoginEmptyRole(t *testing.T) {
 	t.Parallel()
 
 	authUsecase := &stubAuthUsecase{}
-	handler := DummyLogin(slog.New(slog.NewJSONHandler(io.Discard, nil)), authUsecase)
+	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 
 	req := httptest.NewRequest(http.MethodPost, "/dummyLogin", strings.NewReader(`{"role":""}`))
 	rec := httptest.NewRecorder()
 
-	handler.ServeHTTP(rec, req)
+	authHandler.DummyLogin(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
@@ -120,12 +120,12 @@ func TestDummyLoginInvalidRole(t *testing.T) {
 	t.Parallel()
 
 	authUsecase := &stubAuthUsecase{}
-	handler := DummyLogin(slog.New(slog.NewJSONHandler(io.Discard, nil)), authUsecase)
+	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 
 	req := httptest.NewRequest(http.MethodPost, "/dummyLogin", strings.NewReader(`{"role":"manager"}`))
 	rec := httptest.NewRecorder()
 
-	handler.ServeHTTP(rec, req)
+	authHandler.DummyLogin(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
@@ -140,12 +140,12 @@ func TestDummyLoginUnknownField(t *testing.T) {
 	t.Parallel()
 
 	authUsecase := &stubAuthUsecase{}
-	handler := DummyLogin(slog.New(slog.NewJSONHandler(io.Discard, nil)), authUsecase)
+	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 
 	req := httptest.NewRequest(http.MethodPost, "/dummyLogin", strings.NewReader(`{"role":"admin","extra":"x"}`))
 	rec := httptest.NewRecorder()
 
-	handler.ServeHTTP(rec, req)
+	authHandler.DummyLogin(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
@@ -160,12 +160,12 @@ func TestDummyLoginMultipleJSONObjects(t *testing.T) {
 	t.Parallel()
 
 	authUsecase := &stubAuthUsecase{}
-	handler := DummyLogin(slog.New(slog.NewJSONHandler(io.Discard, nil)), authUsecase)
+	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 
 	req := httptest.NewRequest(http.MethodPost, "/dummyLogin", strings.NewReader(`{"role":"admin"}{"role":"user"}`))
 	rec := httptest.NewRecorder()
 
-	handler.ServeHTTP(rec, req)
+	authHandler.DummyLogin(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
@@ -180,12 +180,12 @@ func TestDummyLoginInternalError(t *testing.T) {
 	t.Parallel()
 
 	authUsecase := &stubAuthUsecase{err: errors.New("boom")}
-	handler := DummyLogin(slog.New(slog.NewJSONHandler(io.Discard, nil)), authUsecase)
+	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 
 	req := httptest.NewRequest(http.MethodPost, "/dummyLogin", strings.NewReader(`{"role":"admin"}`))
 	rec := httptest.NewRecorder()
 
-	handler.ServeHTTP(rec, req)
+	authHandler.DummyLogin(rec, req)
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, rec.Code)

@@ -21,19 +21,23 @@ type TokenIssuer interface {
 	IssueToken(userID, role string) (string, error)
 }
 
-type AuthUsecase struct {
+type AuthUsecase interface {
+	DummyLogin(ctx context.Context, role string) (string, error)
+}
+
+type authUsecase struct {
 	userReader  UserReader
 	tokenIssuer TokenIssuer
 }
 
-func NewAuthUsecase(userReader UserReader, tokenIssuer TokenIssuer) *AuthUsecase {
-	return &AuthUsecase{
+func NewAuthUsecase(userReader UserReader, tokenIssuer TokenIssuer) AuthUsecase {
+	return &authUsecase{
 		userReader:  userReader,
 		tokenIssuer: tokenIssuer,
 	}
 }
 
-func (u *AuthUsecase) DummyLogin(ctx context.Context, role string) (string, error) {
+func (u *authUsecase) DummyLogin(ctx context.Context, role string) (string, error) {
 	parsedRole, ok := model.ParseRole(role)
 	if !ok {
 		return "", ErrInvalidRole

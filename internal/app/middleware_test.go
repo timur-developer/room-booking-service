@@ -11,6 +11,8 @@ import (
 	"test-backend-1-timur-developer/internal/authctx"
 	"test-backend-1-timur-developer/internal/handler"
 	platformjwt "test-backend-1-timur-developer/internal/platform/jwt"
+
+	"github.com/go-chi/chi/v5"
 )
 
 type stubTokenParser struct {
@@ -122,15 +124,19 @@ func TestNewRouterWithAuthMiddlewareStillServesInfo(t *testing.T) {
 		slog.New(slog.NewJSONHandler(io.Discard, nil)),
 		Authenticator(stubTokenParser{err: errors.New("should not be called")}),
 		handler.Info(slog.New(slog.NewJSONHandler(io.Discard, nil))),
-		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusNoContent)
-		}),
-		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusNoContent)
-		}),
-		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusNoContent)
-		}),
+		func(r chi.Router) {
+			r.Method(http.MethodPost, "/dummyLogin", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			}))
+		},
+		func(r chi.Router) {
+			r.Method(http.MethodPost, "/rooms/create", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			r.Method(http.MethodGet, "/rooms/list", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			}))
+		},
 	)
 	req := httptest.NewRequest(http.MethodGet, "/_info", nil)
 	rec := httptest.NewRecorder()
