@@ -15,6 +15,7 @@ import (
 	"test-backend-1-timur-developer/internal/repository"
 	"test-backend-1-timur-developer/internal/usecase"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -44,13 +45,19 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 
 	userRepo := repository.NewUserRepository(db)
 	roomRepo := repository.NewRoomRepository(db)
+	bookingRepo := repository.NewBookingRepository(db)
 	jwtService := platformjwt.NewService(cfg.JWTSecret, cfg.JWTTTL, appClock)
 	authUsecase := usecase.NewAuthUsecase(userRepo, jwtService)
 	roomUsecase := usecase.NewRoomUsecase(roomRepo, roomRepo, roomRepo, roomRepo, roomRepo, roomRepo, appClock)
+	bookingUsecase := usecase.NewBookingUsecase(bookingRepo, bookingRepo, bookingRepo, bookingRepo, bookingRepo, bookingRepo, appClock)
 	infoHandler := handler.Info(logger)
 	authHandler := handler.NewAuthHandler(authUsecase, logger)
 	roomHandler := handler.NewRoomHandler(roomUsecase, logger)
-	router := NewRouter(logger, Authenticator(jwtService), infoHandler, authHandler.RegisterPublic, roomHandler.RegisterProtected)
+	bookingHandler := handler.NewBookingHandler(bookingUsecase, logger)
+	router := NewRouter(logger, Authenticator(jwtService), infoHandler, authHandler.RegisterPublic, func(r chi.Router) {
+		roomHandler.RegisterProtected(r)
+		bookingHandler.RegisterProtected(r)
+	})
 
 	return &App{
 		logger:     logger,

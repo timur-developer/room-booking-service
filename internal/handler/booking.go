@@ -1,0 +1,288 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"test-backend-1-timur-developer/internal/authctx"
+	"test-backend-1-timur-developer/internal/model"
+	"test-backend-1-timur-developer/internal/usecase"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+)
+
+const (
+	defaultBookingsPage     = 1
+	defaultBookingsPageSize = 20
+	maxBookingsPageSize     = 100
+)
+
+type BookingHandler struct {
+	bookingUsecase usecase.BookingUsecase
+	logger         *slog.Logger
+}
+
+type createBookingRequest struct {
+	SlotID               string `json:"slotId"`
+	CreateConferenceLink bool   `json:"createConferenceLink"`
+}
+
+type bookingResponse struct {
+	ID             string  `json:"id"`
+	SlotID         string  `json:"slotId"`
+	UserID         string  `json:"userId"`
+	Status         string  `json:"status"`
+	ConferenceLink *string `json:"conferenceLink,omitempty"`
+	CreatedAt      *string `json:"createdAt,omitempty"`
+}
+
+type createBookingResponse struct {
+	Booking bookingResponse `json:"booking"`
+}
+
+type listBookingsResponse struct {
+	Bookings   []bookingResponse  `json:"bookings"`
+	Pagination paginationResponse `json:"pagination"`
+}
+
+type listMyBookingsResponse struct {
+	Bookings []bookingResponse `json:"bookings"`
+}
+
+type cancelBookingResponse struct {
+	Booking bookingResponse `json:"booking"`
+}
+
+type paginationResponse struct {
+	Page     int `json:"page"`
+	PageSize int `json:"pageSize"`
+	Total    int `json:"total"`
+}
+
+func NewBookingHandler(bookingUsecase usecase.BookingUsecase, logger *slog.Logger) *BookingHandler {
+	return &BookingHandler{
+		bookingUsecase: bookingUsecase,
+		logger:         logger,
+	}
+}
+
+func (h *BookingHandler) RegisterProtected(r chi.Router) {
+	r.Method(http.MethodPost, "/bookings/create", http.HandlerFunc(h.CreateBooking))
+	r.Method(http.MethodGet, "/bookings/list", http.HandlerFunc(h.ListBookings))
+	r.Method(http.MethodGet, "/bookings/my", http.HandlerFunc(h.ListMyBookings))
+	r.Method(http.MethodPost, "/bookings/{bookingId}/cancel", http.HandlerFunc(h.CancelBooking))
+}
+
+func (h *BookingHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
+	subject, ok := authctx.SubjectFromContext(r.Context())
+	if !ok {
+		_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+		return
+	}
+
+	var request createBookingRequest
+
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(&request); err != nil {
+		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		return
+	}
+
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		return
+	}
+
+	request.SlotID = strings.TrimSpace(request.SlotID)
+	if _, err := uuid.Parse(request.SlotID); err != nil {
+		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		return
+	}
+
+	booking, err := h.bookingUsecase.CreateBooking(
+		r.Context(),
+		subject.Role,
+		subject.UserID,
+		request.SlotID,
+		request.CreateConferenceLink,
+	)
+	if err != nil {
+		switch {
+		case errors.Is(err, usecase.ErrForbidden):
+			_ = writeError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
+			return
+		case errors.Is(err, usecase.ErrBookingInPast):
+			_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+			return
+		case errors.Is(err, model.ErrSlotNotFound):
+			_ = writeError(w, http.StatusNotFound, "SLOT_NOT_FOUND", "slot not found")
+			return
+		case errors.Is(err, usecase.ErrSlotAlreadyBooked):
+			_ = writeError(w, http.StatusConflict, "SLOT_ALREADY_BOOKED", "slot is already booked")
+			return
+		}
+
+		h.logger.Error("create booking failed", slog.Any("error", err), slog.String("slot_id", request.SlotID), slog.String("user_id", subject.UserID), slog.String("role", subject.Role))
+		_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
+		return
+	}
+
+	if err := writeJSON(w, http.StatusCreated, createBookingResponse{Booking: mapBooking(booking)}); err != nil {
+		h.logger.Error("encode create booking response", slog.Any("error", err))
+	}
+}
+
+func (h *BookingHandler) ListBookings(w http.ResponseWriter, r *http.Request) {
+	subject, ok := authctx.SubjectFromContext(r.Context())
+	if !ok {
+		_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+		return
+	}
+
+	page, pageSize, err := parseBookingsPagination(r)
+	if err != nil {
+		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		return
+	}
+
+	bookings, total, err := h.bookingUsecase.ListBookings(r.Context(), subject.Role, page, pageSize)
+	if err != nil {
+		if errors.Is(err, usecase.ErrForbidden) {
+			_ = writeError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
+			return
+		}
+
+		h.logger.Error("list bookings failed", slog.Any("error", err), slog.String("user_id", subject.UserID), slog.String("role", subject.Role))
+		_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
+		return
+	}
+
+	responseBookings := make([]bookingResponse, 0, len(bookings))
+	for _, booking := range bookings {
+		responseBookings = append(responseBookings, mapBooking(booking))
+	}
+
+	if err := writeJSON(w, http.StatusOK, listBookingsResponse{
+		Bookings: responseBookings,
+		Pagination: paginationResponse{
+			Page:     page,
+			PageSize: pageSize,
+			Total:    total,
+		},
+	}); err != nil {
+		h.logger.Error("encode list bookings response", slog.Any("error", err))
+	}
+}
+
+func (h *BookingHandler) ListMyBookings(w http.ResponseWriter, r *http.Request) {
+	subject, ok := authctx.SubjectFromContext(r.Context())
+	if !ok {
+		_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+		return
+	}
+
+	bookings, err := h.bookingUsecase.ListMyBookings(r.Context(), subject.Role, subject.UserID)
+	if err != nil {
+		if errors.Is(err, usecase.ErrForbidden) {
+			_ = writeError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
+			return
+		}
+
+		h.logger.Error("list my bookings failed", slog.Any("error", err), slog.String("user_id", subject.UserID), slog.String("role", subject.Role))
+		_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
+		return
+	}
+
+	responseBookings := make([]bookingResponse, 0, len(bookings))
+	for _, booking := range bookings {
+		responseBookings = append(responseBookings, mapBooking(booking))
+	}
+
+	if err := writeJSON(w, http.StatusOK, listMyBookingsResponse{Bookings: responseBookings}); err != nil {
+		h.logger.Error("encode list my bookings response", slog.Any("error", err))
+	}
+}
+
+func (h *BookingHandler) CancelBooking(w http.ResponseWriter, r *http.Request) {
+	subject, ok := authctx.SubjectFromContext(r.Context())
+	if !ok {
+		_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+		return
+	}
+
+	bookingID := strings.TrimSpace(chi.URLParam(r, "bookingId"))
+	if _, err := uuid.Parse(bookingID); err != nil {
+		_ = writeError(w, http.StatusNotFound, "BOOKING_NOT_FOUND", "booking not found")
+		return
+	}
+
+	booking, err := h.bookingUsecase.CancelBooking(r.Context(), subject.Role, subject.UserID, bookingID)
+	if err != nil {
+		switch {
+		case errors.Is(err, usecase.ErrBookingOwnershipForbidden):
+			_ = writeError(w, http.StatusForbidden, "FORBIDDEN", "cannot cancel another user's booking")
+			return
+		case errors.Is(err, usecase.ErrForbidden):
+			_ = writeError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
+			return
+		case errors.Is(err, model.ErrBookingNotFound):
+			_ = writeError(w, http.StatusNotFound, "BOOKING_NOT_FOUND", "booking not found")
+			return
+		}
+
+		h.logger.Error("cancel booking failed", slog.Any("error", err), slog.String("booking_id", bookingID), slog.String("user_id", subject.UserID), slog.String("role", subject.Role))
+		_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
+		return
+	}
+
+	if err := writeJSON(w, http.StatusOK, cancelBookingResponse{Booking: mapBooking(booking)}); err != nil {
+		h.logger.Error("encode cancel booking response", slog.Any("error", err))
+	}
+}
+
+func parseBookingsPagination(r *http.Request) (int, int, error) {
+	page := defaultBookingsPage
+	pageSize := defaultBookingsPageSize
+
+	if rawPage := strings.TrimSpace(r.URL.Query().Get("page")); rawPage != "" {
+		parsedPage, err := strconv.Atoi(rawPage)
+		if err != nil || parsedPage < 1 {
+			return 0, 0, errors.New("invalid page")
+		}
+
+		page = parsedPage
+	}
+
+	if rawPageSize := strings.TrimSpace(r.URL.Query().Get("pageSize")); rawPageSize != "" {
+		parsedPageSize, err := strconv.Atoi(rawPageSize)
+		if err != nil || parsedPageSize < 1 || parsedPageSize > maxBookingsPageSize {
+			return 0, 0, errors.New("invalid page size")
+		}
+
+		pageSize = parsedPageSize
+	}
+
+	return page, pageSize, nil
+}
+
+func mapBooking(booking model.Booking) bookingResponse {
+	createdAt := booking.CreatedAt.UTC().Format(time.RFC3339)
+
+	return bookingResponse{
+		ID:             booking.ID,
+		SlotID:         booking.SlotID,
+		UserID:         booking.UserID,
+		Status:         string(booking.Status),
+		ConferenceLink: booking.ConferenceLink,
+		CreatedAt:      &createdAt,
+	}
+}
