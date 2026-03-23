@@ -2,11 +2,16 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"hash/fnv"
 	"strings"
 	"time"
 
 	"test-backend-1-timur-developer/internal/model"
+	"test-backend-1-timur-developer/internal/platform/postgres"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func (r *RoomRepository) CreateSlots(ctx context.Context, slots []model.Slot) error {
@@ -36,11 +41,74 @@ func (r *RoomRepository) CreateSlots(ctx context.Context, slots []model.Slot) er
 		ON CONFLICT (room_id, start_at, end_at) DO NOTHING
 	`)
 
-	if _, err := r.pool.Exec(ctx, query.String(), params...); err != nil {
+	executor := postgres.ExecutorFromContext(ctx, r.pool)
+	if _, err := executor.Exec(ctx, query.String(), params...); err != nil {
 		return fmt.Errorf("create slots: %w", err)
 	}
 
 	return nil
+}
+
+func (r *RoomRepository) CountSlotsForDay(ctx context.Context, roomID string, from, to time.Time) (int, error) {
+	const query = `
+		SELECT COUNT(*)
+		FROM slots
+		WHERE room_id = $1
+			AND start_at >= $2
+			AND start_at < $3
+	`
+
+	executor := postgres.ExecutorFromContext(ctx, r.pool)
+	var count int
+	if err := executor.QueryRow(ctx, query, roomID, from, to).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count slots for day: %w", err)
+	}
+
+	return count, nil
+}
+
+func (r *RoomRepository) SetLockTimeout(ctx context.Context, timeout time.Duration) error {
+	const query = `
+		SELECT set_config('lock_timeout', $1, true)
+	`
+
+	executor := postgres.ExecutorFromContext(ctx, r.pool)
+	if _, err := executor.Exec(ctx, query, formatPostgresTimeout(timeout)); err != nil {
+		return fmt.Errorf("set lock timeout: %w", err)
+	}
+
+	return nil
+}
+
+func (r *RoomRepository) LockSlotGeneration(ctx context.Context, roomID string, dayStart time.Time) error {
+	const query = `
+		SELECT pg_advisory_xact_lock($1)
+	`
+
+	executor := postgres.ExecutorFromContext(ctx, r.pool)
+	if _, err := executor.Exec(ctx, query, slotGenerationLockKey(roomID, dayStart)); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+			return model.ErrSlotGenerationTimeout
+		}
+
+		return fmt.Errorf("lock slot generation: %w", err)
+	}
+
+	return nil
+}
+
+func slotGenerationLockKey(roomID string, dayStart time.Time) int64 {
+	hasher := fnv.New64a()
+	_, _ = hasher.Write([]byte(roomID))
+	_, _ = hasher.Write([]byte{'|'})
+	_, _ = hasher.Write([]byte(dayStart.UTC().Format(time.DateOnly)))
+
+	return int64(hasher.Sum64())
+}
+
+func formatPostgresTimeout(timeout time.Duration) string {
+	return fmt.Sprintf("%dms", timeout.Milliseconds())
 }
 
 func (r *RoomRepository) ListAvailableSlots(ctx context.Context, roomID string, from, to time.Time) ([]model.Slot, error) {
@@ -57,7 +125,8 @@ func (r *RoomRepository) ListAvailableSlots(ctx context.Context, roomID string, 
 		ORDER BY s.start_at ASC, s.id ASC
 	`
 
-	rows, err := r.pool.Query(ctx, query, roomID, from, to)
+	executor := postgres.ExecutorFromContext(ctx, r.pool)
+	rows, err := executor.Query(ctx, query, roomID, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("list available slots: %w", err)
 	}

@@ -49,13 +49,41 @@ func (u *roomUsecase) CreateSchedule(ctx context.Context, role, roomID string, d
 		EndTime:    normalizedEndTime,
 	}
 
-	createdSchedule, err := u.scheduleCreator.CreateSchedule(ctx, schedule)
+	if u.txManager == nil {
+		return model.Schedule{}, fmt.Errorf("create schedule: transaction manager is not configured")
+	}
+
+	var createdSchedule model.Schedule
+	today := startOfUTCDay(u.clock.Now().UTC())
+
+	err = u.txManager.WithinTx(ctx, func(txCtx context.Context) error {
+		createdSchedule, err = u.scheduleCreator.CreateSchedule(txCtx, schedule)
+		if err != nil {
+			if errors.Is(err, model.ErrRoomNotFound) || errors.Is(err, model.ErrScheduleExists) {
+				return err
+			}
+
+			return fmt.Errorf("create schedule: %w", err)
+		}
+
+		for _, dayStart := range warmupDays(today, slotWarmupDays) {
+			if !scheduleMatchesDate(schedule, dayStart) {
+				continue
+			}
+
+			if err := u.ensureSlotsForDayTx(txCtx, createdSchedule, dayStart); err != nil {
+				return fmt.Errorf("warmup schedule slots: %w", err)
+			}
+		}
+
+		return nil
+	})
 	if err != nil {
 		if errors.Is(err, model.ErrRoomNotFound) || errors.Is(err, model.ErrScheduleExists) {
 			return model.Schedule{}, err
 		}
 
-		return model.Schedule{}, fmt.Errorf("create schedule: %w", err)
+		return model.Schedule{}, err
 	}
 
 	return createdSchedule, nil

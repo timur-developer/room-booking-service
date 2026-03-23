@@ -26,8 +26,12 @@ type roomUsecase struct {
 	roomReader       RoomReader
 	scheduleCreator  ScheduleCreator
 	scheduleReader   ScheduleReader
+	scheduleLister   ScheduleLister
 	slotMaterializer SlotMaterializer
+	slotCounter      SlotCounter
+	slotLocker       SlotGenerationLocker
 	slotReader       SlotReader
+	txManager        TxManager
 	clock            clock.Clock
 }
 
@@ -36,8 +40,12 @@ func NewRoomUsecase(
 	roomReader RoomReader,
 	scheduleCreator ScheduleCreator,
 	scheduleReader ScheduleReader,
+	scheduleLister ScheduleLister,
 	slotMaterializer SlotMaterializer,
+	slotCounter SlotCounter,
+	slotLocker SlotGenerationLocker,
 	slotReader SlotReader,
+	txManager TxManager,
 	clock clock.Clock,
 ) RoomUsecase {
 	return &roomUsecase{
@@ -45,8 +53,12 @@ func NewRoomUsecase(
 		roomReader:       roomReader,
 		scheduleCreator:  scheduleCreator,
 		scheduleReader:   scheduleReader,
+		scheduleLister:   scheduleLister,
 		slotMaterializer: slotMaterializer,
+		slotCounter:      slotCounter,
+		slotLocker:       slotLocker,
 		slotReader:       slotReader,
+		txManager:        txManager,
 		clock:            clock,
 	}
 }

@@ -10,11 +10,79 @@ import (
 	"test-backend-1-timur-developer/internal/model"
 )
 
+type scheduleRepoStub struct {
+	createSchedule       model.Schedule
+	createScheduleErr    error
+	createScheduleResult model.Schedule
+	hasScheduleResult    bool
+
+	createSlotsCalls [][]model.Slot
+	createSlotsErr   error
+
+	countResults []slotsCountResult
+	countCallCnt int
+
+	lockTimeouts   []time.Duration
+	lockTimeoutErr error
+	locks          []time.Time
+	lockErr        error
+
+	withinTxCalls int
+}
+
+func (s *scheduleRepoStub) CreateSchedule(_ context.Context, schedule model.Schedule) (model.Schedule, error) {
+	s.createSchedule = schedule
+	if s.createScheduleErr != nil {
+		return model.Schedule{}, s.createScheduleErr
+	}
+	if s.hasScheduleResult {
+		return s.createScheduleResult, nil
+	}
+
+	schedule.CreatedAt = time.Date(2026, time.March, 21, 12, 0, 0, 0, time.UTC)
+	return schedule, nil
+}
+
+func (s *scheduleRepoStub) CreateSlots(_ context.Context, slots []model.Slot) error {
+	s.createSlotsCalls = append(s.createSlotsCalls, append([]model.Slot(nil), slots...))
+	return s.createSlotsErr
+}
+
+func (s *scheduleRepoStub) CountSlotsForDay(_ context.Context, _ string, _, _ time.Time) (int, error) {
+	index := s.countCallCnt
+	s.countCallCnt++
+	if index >= len(s.countResults) {
+		return 0, nil
+	}
+
+	result := s.countResults[index]
+	return result.count, result.err
+}
+
+func (s *scheduleRepoStub) SetLockTimeout(_ context.Context, timeout time.Duration) error {
+	s.lockTimeouts = append(s.lockTimeouts, timeout)
+	return s.lockTimeoutErr
+}
+
+func (s *scheduleRepoStub) LockSlotGeneration(_ context.Context, _ string, dayStart time.Time) error {
+	s.locks = append(s.locks, dayStart)
+	return s.lockErr
+}
+
+func (s *scheduleRepoStub) WithinTx(ctx context.Context, fn func(ctx context.Context) error) error {
+	s.withinTxCalls++
+	return fn(ctx)
+}
+
+func newScheduleUsecaseForTests(repo *scheduleRepoStub, now time.Time) RoomUsecase {
+	return NewRoomUsecase(nil, nil, repo, nil, nil, repo, repo, repo, nil, repo, fakeClock{now: now})
+}
+
 func TestRoomUsecaseCreateScheduleSuccess(t *testing.T) {
 	t.Parallel()
 
-	repo := &stubRoomRepository{}
-	roomUsecase := newRoomUsecaseForTests(repo, time.Time{})
+	repo := &scheduleRepoStub{}
+	roomUsecase := newScheduleUsecaseForTests(repo, time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC))
 
 	schedule, err := roomUsecase.CreateSchedule(
 		context.Background(),
@@ -31,29 +99,40 @@ func TestRoomUsecaseCreateScheduleSuccess(t *testing.T) {
 	if schedule.ID == "" {
 		t.Fatal("expected schedule id to be generated")
 	}
-
 	if schedule.StartTime != "09:00" || schedule.EndTime != "10:30" {
 		t.Fatalf("unexpected normalized times: %#v", schedule)
 	}
-
 	if !reflect.DeepEqual(schedule.DaysOfWeek, []int{1, 3, 5}) {
 		t.Fatalf("unexpected days of week: %#v", schedule.DaysOfWeek)
 	}
-
 	if repo.createSchedule.RoomID != "00000000-0000-0000-0000-000000000010" {
 		t.Fatalf("unexpected room id: %q", repo.createSchedule.RoomID)
 	}
-
 	if !reflect.DeepEqual(repo.createSchedule.DaysOfWeek, []int{1, 3, 5}) {
 		t.Fatalf("unexpected repository days of week: %#v", repo.createSchedule.DaysOfWeek)
+	}
+	if repo.withinTxCalls != 1 {
+		t.Fatalf("expected one transaction, got %d", repo.withinTxCalls)
+	}
+	if len(repo.createSlotsCalls) != 3 {
+		t.Fatalf("expected warmup for matching days only, got %d calls", len(repo.createSlotsCalls))
+	}
+	if !repo.createSlotsCalls[0][0].Start.Equal(time.Date(2026, time.March, 23, 9, 0, 0, 0, time.UTC)) {
+		t.Fatalf("unexpected first warmup start: %v", repo.createSlotsCalls[0][0].Start)
+	}
+	if !repo.createSlotsCalls[1][0].Start.Equal(time.Date(2026, time.March, 25, 9, 0, 0, 0, time.UTC)) {
+		t.Fatalf("unexpected second warmup start: %v", repo.createSlotsCalls[1][0].Start)
+	}
+	if !repo.createSlotsCalls[2][0].Start.Equal(time.Date(2026, time.March, 27, 9, 0, 0, 0, time.UTC)) {
+		t.Fatalf("unexpected third warmup start: %v", repo.createSlotsCalls[2][0].Start)
 	}
 }
 
 func TestRoomUsecaseCreateScheduleForbidden(t *testing.T) {
 	t.Parallel()
 
-	repo := &stubRoomRepository{}
-	roomUsecase := newRoomUsecaseForTests(repo, time.Time{})
+	repo := &scheduleRepoStub{}
+	roomUsecase := newScheduleUsecaseForTests(repo, time.Time{})
 
 	_, err := roomUsecase.CreateSchedule(
 		context.Background(),
@@ -71,8 +150,8 @@ func TestRoomUsecaseCreateScheduleForbidden(t *testing.T) {
 func TestRoomUsecaseCreateScheduleInvalidDays(t *testing.T) {
 	t.Parallel()
 
-	repo := &stubRoomRepository{}
-	roomUsecase := newRoomUsecaseForTests(repo, time.Time{})
+	repo := &scheduleRepoStub{}
+	roomUsecase := newScheduleUsecaseForTests(repo, time.Time{})
 
 	testCases := []struct {
 		name       string
@@ -106,8 +185,8 @@ func TestRoomUsecaseCreateScheduleInvalidDays(t *testing.T) {
 func TestRoomUsecaseCreateScheduleInvalidWindow(t *testing.T) {
 	t.Parallel()
 
-	repo := &stubRoomRepository{}
-	roomUsecase := newRoomUsecaseForTests(repo, time.Time{})
+	repo := &scheduleRepoStub{}
+	roomUsecase := newScheduleUsecaseForTests(repo, time.Time{})
 
 	testCases := []struct {
 		name      string
@@ -155,8 +234,8 @@ func TestRoomUsecaseCreateScheduleRepositoryErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			repo := &stubRoomRepository{createScheduleErr: tc.err}
-			roomUsecase := newRoomUsecaseForTests(repo, time.Time{})
+			repo := &scheduleRepoStub{createScheduleErr: tc.err}
+			roomUsecase := newScheduleUsecaseForTests(repo, time.Time{})
 
 			_, err := roomUsecase.CreateSchedule(
 				context.Background(),
@@ -170,5 +249,28 @@ func TestRoomUsecaseCreateScheduleRepositoryErrors(t *testing.T) {
 				t.Fatalf("expected %v, got %v", tc.err, err)
 			}
 		})
+	}
+}
+
+func TestRoomUsecaseCreateScheduleWarmupError(t *testing.T) {
+	t.Parallel()
+
+	repoErr := errors.New("lock failed")
+	repo := &scheduleRepoStub{lockErr: repoErr}
+	roomUsecase := newScheduleUsecaseForTests(repo, time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC))
+
+	_, err := roomUsecase.CreateSchedule(
+		context.Background(),
+		string(model.RoleAdmin),
+		"00000000-0000-0000-0000-000000000010",
+		[]int{1},
+		"09:00",
+		"10:00",
+	)
+	if !errors.Is(err, repoErr) {
+		t.Fatalf("expected wrapped warmup error, got %v", err)
+	}
+	if repo.withinTxCalls != 1 {
+		t.Fatalf("expected one transaction, got %d", repo.withinTxCalls)
 	}
 }

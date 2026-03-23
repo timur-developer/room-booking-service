@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"test-backend-1-timur-developer/internal/model"
+	"test-backend-1-timur-developer/internal/platform/postgres"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -19,8 +20,9 @@ func (r *RoomRepository) CreateSchedule(ctx context.Context, schedule model.Sche
 	`
 
 	createdSchedule := schedule
+	executor := postgres.ExecutorFromContext(ctx, r.pool)
 
-	err := r.pool.QueryRow(
+	err := executor.QueryRow(
 		ctx,
 		query,
 		schedule.ID,
@@ -59,13 +61,15 @@ func (r *RoomRepository) GetScheduleByRoomID(ctx context.Context, roomID string)
 		WHERE r.id = $1
 	`
 
+	executor := postgres.ExecutorFromContext(ctx, r.pool)
+
 	var scheduleID string
 	var scheduleRoomID string
 	var daysOfWeek []int32
 	var startTime string
 	var endTime string
 
-	err := r.pool.QueryRow(ctx, query, roomID).Scan(
+	err := executor.QueryRow(ctx, query, roomID).Scan(
 		&scheduleID,
 		&scheduleRoomID,
 		&daysOfWeek,
@@ -96,4 +100,47 @@ func (r *RoomRepository) GetScheduleByRoomID(ctx context.Context, roomID string)
 		StartTime:  startTime,
 		EndTime:    endTime,
 	}, nil
+}
+
+func (r *RoomRepository) ListSchedules(ctx context.Context) ([]model.Schedule, error) {
+	const query = `
+		SELECT
+			id::text,
+			room_id::text,
+			days_of_week,
+			to_char(start_time, 'HH24:MI'),
+			to_char(end_time, 'HH24:MI')
+		FROM room_schedules
+		ORDER BY room_id ASC
+	`
+
+	executor := postgres.ExecutorFromContext(ctx, r.pool)
+	rows, err := executor.Query(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("list schedules: %w", err)
+	}
+	defer rows.Close()
+
+	schedules := make([]model.Schedule, 0)
+	for rows.Next() {
+		var schedule model.Schedule
+		var daysOfWeek []int32
+
+		if err := rows.Scan(&schedule.ID, &schedule.RoomID, &daysOfWeek, &schedule.StartTime, &schedule.EndTime); err != nil {
+			return nil, fmt.Errorf("scan schedule: %w", err)
+		}
+
+		schedule.DaysOfWeek = make([]int, 0, len(daysOfWeek))
+		for _, day := range daysOfWeek {
+			schedule.DaysOfWeek = append(schedule.DaysOfWeek, int(day))
+		}
+
+		schedules = append(schedules, schedule)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate schedules: %w", err)
+	}
+
+	return schedules, nil
 }

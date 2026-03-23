@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"test-backend-1-timur-developer/internal/config"
 	"test-backend-1-timur-developer/internal/handler"
@@ -28,6 +29,7 @@ type App struct {
 	jwtService *platformjwt.Service
 	userRepo   *repository.UserRepository
 	roomRepo   *repository.RoomRepository
+	slotWarmup usecase.SlotWarmupUsecase
 }
 
 func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, error) {
@@ -46,9 +48,27 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	userRepo := repository.NewUserRepository(db)
 	roomRepo := repository.NewRoomRepository(db)
 	bookingRepo := repository.NewBookingRepository(db)
+	txManager := postgres.NewTxManager(db)
 	jwtService := platformjwt.NewService(cfg.JWTSecret, cfg.JWTTTL, appClock)
 	authUsecase := usecase.NewAuthUsecase(userRepo, jwtService)
-	roomUsecase := usecase.NewRoomUsecase(roomRepo, roomRepo, roomRepo, roomRepo, roomRepo, roomRepo, appClock)
+	roomUsecase := usecase.NewRoomUsecase(
+		roomRepo,
+		roomRepo,
+		roomRepo,
+		roomRepo,
+		roomRepo,
+		roomRepo,
+		roomRepo,
+		roomRepo,
+		roomRepo,
+		txManager,
+		appClock,
+	)
+	slotWarmupUsecase, ok := roomUsecase.(usecase.SlotWarmupUsecase)
+	if !ok {
+		db.Close()
+		return nil, fmt.Errorf("room usecase does not implement slot warmup usecase")
+	}
 	bookingUsecase := usecase.NewBookingUsecase(bookingRepo, bookingRepo, bookingRepo, bookingRepo, bookingRepo, bookingRepo, appClock)
 	infoHandler := handler.Info(logger)
 	authHandler := handler.NewAuthHandler(authUsecase, logger)
@@ -68,6 +88,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		jwtService: jwtService,
 		userRepo:   userRepo,
 		roomRepo:   roomRepo,
+		slotWarmup: slotWarmupUsecase,
 	}, nil
 }
 
@@ -80,6 +101,8 @@ func (a *App) Run(ctx context.Context) error {
 		a.logger.Info("starting http server", slog.String("addr", a.server.Addr))
 		errCh <- a.server.ListenAndServe()
 	}()
+
+	a.startSlotWarmupWorker(ctx)
 
 	select {
 	case err := <-errCh:
@@ -105,4 +128,38 @@ func (a *App) Run(ctx context.Context) error {
 
 		return fmt.Errorf("server stopped with error: %w", err)
 	}
+}
+
+func (a *App) startSlotWarmupWorker(ctx context.Context) {
+	if a.slotWarmup == nil {
+		return
+	}
+
+	go func() {
+		runWarmup := func() {
+			if err := a.slotWarmup.WarmupFutureSlots(ctx); err != nil {
+				a.logger.Error("warmup future slots failed", slog.Any("error", err))
+			}
+		}
+
+		runWarmup()
+
+		for {
+			delay := timeUntilNextUTCMidnight(a.clock.Now().UTC())
+			timer := time.NewTimer(delay)
+
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+				runWarmup()
+			}
+		}
+	}()
+}
+
+func timeUntilNextUTCMidnight(now time.Time) time.Duration {
+	nextMidnight := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, time.UTC)
+	return nextMidnight.Sub(now)
 }
