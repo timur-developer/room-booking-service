@@ -4,17 +4,34 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"test-backend-1-timur-developer/internal/model"
+
+	"github.com/google/uuid"
 )
 
 var (
 	ErrInvalidRole        = errors.New("invalid role")
 	ErrSystemUserNotFound = errors.New("system user not found")
+	ErrInvalidCredentials = errors.New("invalid credentials")
 )
 
-type UserReader interface {
+type SystemUserReader interface {
 	GetSystemUserByRole(ctx context.Context, role model.Role) (model.User, error)
+}
+
+type UserCreator interface {
+	CreateUser(ctx context.Context, user model.User) (model.User, error)
+}
+
+type PasswordUserReader interface {
+	GetPasswordUserByEmail(ctx context.Context, email string) (model.User, error)
+}
+
+type PasswordService interface {
+	Hash(password string) (string, error)
+	Verify(hash, password string) (bool, error)
 }
 
 type TokenIssuer interface {
@@ -23,17 +40,31 @@ type TokenIssuer interface {
 
 type AuthUsecase interface {
 	DummyLogin(ctx context.Context, role string) (string, error)
+	Register(ctx context.Context, email, password, role string) (model.User, error)
+	Login(ctx context.Context, email, password string) (string, error)
 }
 
 type authUsecase struct {
-	userReader  UserReader
-	tokenIssuer TokenIssuer
+	systemUserReader   SystemUserReader
+	userCreator        UserCreator
+	passwordUserReader PasswordUserReader
+	passwordService    PasswordService
+	tokenIssuer        TokenIssuer
 }
 
-func NewAuthUsecase(userReader UserReader, tokenIssuer TokenIssuer) AuthUsecase {
+func NewAuthUsecase(
+	systemUserReader SystemUserReader,
+	userCreator UserCreator,
+	passwordUserReader PasswordUserReader,
+	passwordService PasswordService,
+	tokenIssuer TokenIssuer,
+) AuthUsecase {
 	return &authUsecase{
-		userReader:  userReader,
-		tokenIssuer: tokenIssuer,
+		systemUserReader:   systemUserReader,
+		userCreator:        userCreator,
+		passwordUserReader: passwordUserReader,
+		passwordService:    passwordService,
+		tokenIssuer:        tokenIssuer,
 	}
 }
 
@@ -43,7 +74,7 @@ func (u *authUsecase) DummyLogin(ctx context.Context, role string) (string, erro
 		return "", ErrInvalidRole
 	}
 
-	user, err := u.userReader.GetSystemUserByRole(ctx, parsedRole)
+	user, err := u.systemUserReader.GetSystemUserByRole(ctx, parsedRole)
 	if err != nil {
 		if errors.Is(err, model.ErrUserNotFound) {
 			return "", ErrSystemUserNotFound
@@ -58,4 +89,70 @@ func (u *authUsecase) DummyLogin(ctx context.Context, role string) (string, erro
 	}
 
 	return token, nil
+}
+
+func (u *authUsecase) Register(ctx context.Context, email, password, role string) (model.User, error) {
+	parsedRole, ok := model.ParseRole(role)
+	if !ok {
+		return model.User{}, ErrInvalidRole
+	}
+
+	passwordHash, err := u.passwordService.Hash(password)
+	if err != nil {
+		return model.User{}, fmt.Errorf("hash password: %w", err)
+	}
+
+	user := model.User{
+		ID:           uuid.NewString(),
+		Email:        normalizeEmail(email),
+		Role:         parsedRole,
+		PasswordHash: passwordHash,
+		IsSystem:     false,
+	}
+
+	createdUser, err := u.userCreator.CreateUser(ctx, user)
+	if err != nil {
+		if errors.Is(err, model.ErrUserEmailAlreadyExists) {
+			return model.User{}, err
+		}
+
+		return model.User{}, fmt.Errorf("create user: %w", err)
+	}
+
+	return createdUser, nil
+}
+
+func (u *authUsecase) Login(ctx context.Context, email, password string) (string, error) {
+	user, err := u.passwordUserReader.GetPasswordUserByEmail(ctx, normalizeEmail(email))
+	if err != nil {
+		if errors.Is(err, model.ErrUserNotFound) {
+			return "", ErrInvalidCredentials
+		}
+
+		return "", fmt.Errorf("get password user by email: %w", err)
+	}
+
+	if strings.TrimSpace(user.PasswordHash) == "" {
+		return "", ErrInvalidCredentials
+	}
+
+	valid, err := u.passwordService.Verify(user.PasswordHash, password)
+	if err != nil {
+		return "", fmt.Errorf("verify password: %w", err)
+	}
+
+	if !valid {
+		return "", ErrInvalidCredentials
+	}
+
+	token, err := u.tokenIssuer.IssueToken(user.ID, string(user.Role))
+	if err != nil {
+		return "", fmt.Errorf("issue token: %w", err)
+	}
+
+	return token, nil
+}
+
+func normalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
 }

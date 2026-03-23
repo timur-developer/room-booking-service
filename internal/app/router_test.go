@@ -99,6 +99,58 @@ func TestNewRouterDummyLoginIsPublic(t *testing.T) {
 	}
 }
 
+func TestNewRouterRegisterIsPublic(t *testing.T) {
+	t.Parallel()
+
+	router := NewRouter(
+		slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		nil,
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
+		func(r chi.Router) {
+			r.Method(http.MethodPost, "/register", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusCreated)
+			}))
+		},
+		nil,
+	)
+	req := httptest.NewRequest(http.MethodPost, "/register", nil)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected status %d, got %d", http.StatusCreated, rec.Code)
+	}
+}
+
+func TestNewRouterLoginIsPublic(t *testing.T) {
+	t.Parallel()
+
+	router := NewRouter(
+		slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		nil,
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
+		func(r chi.Router) {
+			r.Method(http.MethodPost, "/login", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}))
+		},
+		nil,
+	)
+	req := httptest.NewRequest(http.MethodPost, "/login", nil)
+	rec := httptest.NewRecorder()
+
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, rec.Code)
+	}
+}
+
 func TestNewRouterPublicRoutesBypassAuthMiddleware(t *testing.T) {
 	t.Parallel()
 
@@ -117,6 +169,12 @@ func TestNewRouterPublicRoutesBypassAuthMiddleware(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		}),
 		func(r chi.Router) {
+			r.Method(http.MethodPost, "/register", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusCreated)
+			}))
+			r.Method(http.MethodPost, "/login", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}))
 			r.Method(http.MethodPost, "/dummyLogin", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusOK)
 			}))
@@ -138,6 +196,14 @@ func TestNewRouterPublicRoutesBypassAuthMiddleware(t *testing.T) {
 	dummyLoginReq := httptest.NewRequest(http.MethodPost, "/dummyLogin", nil)
 	dummyLoginRec := httptest.NewRecorder()
 	router.ServeHTTP(dummyLoginRec, dummyLoginReq)
+
+	registerReq := httptest.NewRequest(http.MethodPost, "/register", nil)
+	registerRec := httptest.NewRecorder()
+	router.ServeHTTP(registerRec, registerReq)
+
+	loginReq := httptest.NewRequest(http.MethodPost, "/login", nil)
+	loginRec := httptest.NewRecorder()
+	router.ServeHTTP(loginRec, loginReq)
 
 	if middlewareCalls != 0 {
 		t.Fatalf("expected auth middleware not to be called, got %d calls", middlewareCalls)

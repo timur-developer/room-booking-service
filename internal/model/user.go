@@ -1,5 +1,7 @@
 package model
 
+import "time"
+
 type Role string
 
 const (
@@ -8,10 +10,12 @@ const (
 )
 
 type User struct {
-	ID       string
-	Email    string
-	Role     Role
-	IsSystem bool
+	ID           string
+	Email        string
+	Role         Role
+	PasswordHash string
+	IsSystem     bool
+	CreatedAt    time.Time
 }
 
 func ParseRole(value string) (Role, bool) {

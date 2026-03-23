@@ -12,6 +12,7 @@ import (
 	"test-backend-1-timur-developer/internal/handler"
 	"test-backend-1-timur-developer/internal/platform/clock"
 	platformjwt "test-backend-1-timur-developer/internal/platform/jwt"
+	platformpassword "test-backend-1-timur-developer/internal/platform/password"
 	"test-backend-1-timur-developer/internal/platform/postgres"
 	"test-backend-1-timur-developer/internal/repository"
 	"test-backend-1-timur-developer/internal/usecase"
@@ -50,7 +51,8 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	bookingRepo := repository.NewBookingRepository(db)
 	txManager := postgres.NewTxManager(db)
 	jwtService := platformjwt.NewService(cfg.JWTSecret, cfg.JWTTTL, appClock)
-	authUsecase := usecase.NewAuthUsecase(userRepo, jwtService)
+	passwordService := platformpassword.NewService()
+	authUsecase := usecase.NewAuthUsecase(userRepo, userRepo, userRepo, passwordService, jwtService)
 	roomUsecase := usecase.NewRoomUsecase(
 		roomRepo,
 		roomRepo,
