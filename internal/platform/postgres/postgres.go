@@ -12,15 +12,6 @@ const (
 	defaultMaxConns = 10
 )
 
-var requiredTables = []string{
-	"schema_migrations",
-	"users",
-	"rooms",
-	"room_schedules",
-	"slots",
-	"bookings",
-}
-
 func NewPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
@@ -41,28 +32,4 @@ func NewPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	}
 
 	return pool, nil
-}
-
-func EnsureSchema(ctx context.Context, pool *pgxpool.Pool) error {
-	var ready bool
-
-	err := pool.QueryRow(ctx, `
-		WITH required(name) AS (
-			SELECT unnest($1::text[])
-		)
-		SELECT COUNT(*) = $2
-		FROM required r
-		JOIN information_schema.tables t
-			ON t.table_schema = 'public'
-			AND t.table_name = r.name
-	`, requiredTables, len(requiredTables)).Scan(&ready)
-	if err != nil {
-		return fmt.Errorf("check schema readiness: %w", err)
-	}
-
-	if !ready {
-		return fmt.Errorf("schema is not ready")
-	}
-
-	return nil
 }

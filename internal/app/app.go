@@ -42,11 +42,6 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		return nil, fmt.Errorf("init postgres: %w", err)
 	}
 
-	if err := postgres.EnsureSchema(ctx, db); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("ensure schema: %w", err)
-	}
-
 	userRepo := repository.NewUserRepository(db)
 	roomRepo := repository.NewRoomRepository(db)
 	bookingRepo := repository.NewBookingRepository(db)
