@@ -130,7 +130,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 	jwtService := platformjwt.NewService(testJWTSecret, testJWTTTL, appClock)
 	conferenceService := platformconference.NewService()
 	passwordService := platformpassword.NewService()
-	authUsecase := usecase.NewAuthUsecase(userRepo, userRepo, userRepo, userRepo, passwordService, jwtService)
+	authUsecase := usecase.NewAuthUsecase(userRepo, userRepo, userRepo, passwordService, jwtService)
 	roomUsecase := usecase.NewRoomUsecase(
 		roomRepo,
 		roomRepo,
@@ -162,7 +162,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 	bookingHandler := handler.NewBookingHandler(bookingUsecase, logger)
 	router := app.NewRouter(
 		logger,
-		app.Authenticator(logger, jwtService, authUsecase),
+		app.Authenticator(logger, jwtService),
 		infoHandler,
 		authHandler.RegisterPublic,
 		func(r chi.Router) {
