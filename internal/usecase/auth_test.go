@@ -68,24 +68,6 @@ func (s *stubPasswordUserReader) GetPasswordUserByEmail(_ context.Context, email
 	return s.user, nil
 }
 
-type stubUserByIDReader struct {
-	user   model.User
-	err    error
-	userID string
-	calls  int
-}
-
-func (s *stubUserByIDReader) GetUserByID(_ context.Context, userID string) (model.User, error) {
-	s.calls++
-	s.userID = userID
-
-	if s.err != nil {
-		return model.User{}, s.err
-	}
-
-	return s.user, nil
-}
-
 type stubPasswordService struct {
 	hashValue   string
 	hashErr     error
@@ -153,7 +135,7 @@ func TestAuthUsecaseDummyLoginAdminSuccess(t *testing.T) {
 		},
 	}
 	tokenIssuer := &stubTokenIssuer{token: "admin-token"}
-	authUsecase := NewAuthUsecase(systemReader, &stubUserCreator{}, &stubPasswordUserReader{}, &stubUserByIDReader{}, &stubPasswordService{}, tokenIssuer)
+	authUsecase := NewAuthUsecase(systemReader, &stubUserCreator{}, &stubPasswordUserReader{}, &stubPasswordService{}, tokenIssuer)
 
 	token, err := authUsecase.DummyLogin(context.Background(), string(model.RoleAdmin))
 	if err != nil {
@@ -173,7 +155,7 @@ func TestAuthUsecaseDummyLoginSystemUserNotFound(t *testing.T) {
 	t.Parallel()
 
 	systemReader := &stubSystemUserReader{err: model.ErrUserNotFound}
-	authUsecase := NewAuthUsecase(systemReader, &stubUserCreator{}, &stubPasswordUserReader{}, &stubUserByIDReader{}, &stubPasswordService{}, &stubTokenIssuer{})
+	authUsecase := NewAuthUsecase(systemReader, &stubUserCreator{}, &stubPasswordUserReader{}, &stubPasswordService{}, &stubTokenIssuer{})
 
 	_, err := authUsecase.DummyLogin(context.Background(), string(model.RoleAdmin))
 	if !errors.Is(err, ErrSystemUserNotFound) {
@@ -186,7 +168,7 @@ func TestAuthUsecaseDummyLoginInvalidRole(t *testing.T) {
 
 	systemReader := &stubSystemUserReader{}
 	tokenIssuer := &stubTokenIssuer{}
-	authUsecase := NewAuthUsecase(systemReader, &stubUserCreator{}, &stubPasswordUserReader{}, &stubUserByIDReader{}, &stubPasswordService{}, tokenIssuer)
+	authUsecase := NewAuthUsecase(systemReader, &stubUserCreator{}, &stubPasswordUserReader{}, &stubPasswordService{}, tokenIssuer)
 
 	_, err := authUsecase.DummyLogin(context.Background(), "manager")
 	if !errors.Is(err, ErrInvalidRole) {
@@ -207,7 +189,7 @@ func TestAuthUsecaseDummyLoginGenericReaderError(t *testing.T) {
 
 	readErr := errors.New("db unavailable")
 	systemReader := &stubSystemUserReader{err: readErr}
-	authUsecase := NewAuthUsecase(systemReader, &stubUserCreator{}, &stubPasswordUserReader{}, &stubUserByIDReader{}, &stubPasswordService{}, &stubTokenIssuer{})
+	authUsecase := NewAuthUsecase(systemReader, &stubUserCreator{}, &stubPasswordUserReader{}, &stubPasswordService{}, &stubTokenIssuer{})
 
 	_, err := authUsecase.DummyLogin(context.Background(), string(model.RoleAdmin))
 	if !errors.Is(err, readErr) {
@@ -228,7 +210,7 @@ func TestAuthUsecaseDummyLoginTokenIssuerError(t *testing.T) {
 		},
 	}
 	tokenIssuer := &stubTokenIssuer{err: tokenErr}
-	authUsecase := NewAuthUsecase(systemReader, &stubUserCreator{}, &stubPasswordUserReader{}, &stubUserByIDReader{}, &stubPasswordService{}, tokenIssuer)
+	authUsecase := NewAuthUsecase(systemReader, &stubUserCreator{}, &stubPasswordUserReader{}, &stubPasswordService{}, tokenIssuer)
 
 	_, err := authUsecase.DummyLogin(context.Background(), string(model.RoleAdmin))
 	if !errors.Is(err, tokenErr) {
@@ -248,7 +230,7 @@ func TestAuthUsecaseRegisterSuccess(t *testing.T) {
 			CreatedAt: time.Date(2026, time.March, 23, 10, 0, 0, 0, time.UTC),
 		},
 	}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, userCreator, &stubPasswordUserReader{}, &stubUserByIDReader{}, passwordService, &stubTokenIssuer{})
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, userCreator, &stubPasswordUserReader{}, passwordService, &stubTokenIssuer{})
 
 	user, err := authUsecase.Register(context.Background(), " User@Example.com ", "secret123", string(model.RoleUser))
 	if err != nil {
@@ -277,7 +259,7 @@ func TestAuthUsecaseRegisterInvalidRole(t *testing.T) {
 
 	passwordService := &stubPasswordService{}
 	userCreator := &stubUserCreator{}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, userCreator, &stubPasswordUserReader{}, &stubUserByIDReader{}, passwordService, &stubTokenIssuer{})
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, userCreator, &stubPasswordUserReader{}, passwordService, &stubTokenIssuer{})
 
 	_, err := authUsecase.Register(context.Background(), "user@example.com", "secret123", "manager")
 	if !errors.Is(err, ErrInvalidRole) {
@@ -297,7 +279,7 @@ func TestAuthUsecaseRegisterDuplicateEmail(t *testing.T) {
 	t.Parallel()
 
 	userCreator := &stubUserCreator{err: model.ErrUserEmailAlreadyExists}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, userCreator, &stubPasswordUserReader{}, &stubUserByIDReader{}, &stubPasswordService{hashValue: "hash"}, &stubTokenIssuer{})
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, userCreator, &stubPasswordUserReader{}, &stubPasswordService{hashValue: "hash"}, &stubTokenIssuer{})
 
 	_, err := authUsecase.Register(context.Background(), "user@example.com", "secret123", string(model.RoleUser))
 	if !errors.Is(err, model.ErrUserEmailAlreadyExists) {
@@ -310,7 +292,7 @@ func TestAuthUsecaseRegisterHashError(t *testing.T) {
 
 	hashErr := errors.New("hash failed")
 	passwordService := &stubPasswordService{hashErr: hashErr}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, &stubPasswordUserReader{}, &stubUserByIDReader{}, passwordService, &stubTokenIssuer{})
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, &stubPasswordUserReader{}, passwordService, &stubTokenIssuer{})
 
 	_, err := authUsecase.Register(context.Background(), "user@example.com", "secret123", string(model.RoleUser))
 	if !errors.Is(err, hashErr) {
@@ -323,7 +305,7 @@ func TestAuthUsecaseRegisterGenericCreateError(t *testing.T) {
 
 	createErr := errors.New("insert failed")
 	userCreator := &stubUserCreator{err: createErr}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, userCreator, &stubPasswordUserReader{}, &stubUserByIDReader{}, &stubPasswordService{hashValue: "hash"}, &stubTokenIssuer{})
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, userCreator, &stubPasswordUserReader{}, &stubPasswordService{hashValue: "hash"}, &stubTokenIssuer{})
 
 	_, err := authUsecase.Register(context.Background(), "user@example.com", "secret123", string(model.RoleUser))
 	if !errors.Is(err, createErr) {
@@ -344,7 +326,7 @@ func TestAuthUsecaseLoginSuccess(t *testing.T) {
 	}
 	passwordService := &stubPasswordService{verifyValid: true}
 	tokenIssuer := &stubTokenIssuer{token: "user-token"}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, passwordReader, &stubUserByIDReader{}, passwordService, tokenIssuer)
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, passwordReader, passwordService, tokenIssuer)
 
 	token, err := authUsecase.Login(context.Background(), " User@Example.com ", "secret123")
 	if err != nil {
@@ -368,7 +350,7 @@ func TestAuthUsecaseLoginUserNotFound(t *testing.T) {
 	t.Parallel()
 
 	passwordReader := &stubPasswordUserReader{err: model.ErrUserNotFound}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, passwordReader, &stubUserByIDReader{}, &stubPasswordService{}, &stubTokenIssuer{})
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, passwordReader, &stubPasswordService{}, &stubTokenIssuer{})
 
 	_, err := authUsecase.Login(context.Background(), "user@example.com", "secret123")
 	if !errors.Is(err, ErrInvalidCredentials) {
@@ -381,7 +363,7 @@ func TestAuthUsecaseLoginGenericReadError(t *testing.T) {
 
 	readErr := errors.New("select failed")
 	passwordReader := &stubPasswordUserReader{err: readErr}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, passwordReader, &stubUserByIDReader{}, &stubPasswordService{}, &stubTokenIssuer{})
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, passwordReader, &stubPasswordService{}, &stubTokenIssuer{})
 
 	_, err := authUsecase.Login(context.Background(), "user@example.com", "secret123")
 	if !errors.Is(err, readErr) {
@@ -401,7 +383,7 @@ func TestAuthUsecaseLoginEmptyPasswordHash(t *testing.T) {
 		},
 	}
 	passwordService := &stubPasswordService{}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, passwordReader, &stubUserByIDReader{}, passwordService, &stubTokenIssuer{})
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, passwordReader, passwordService, &stubTokenIssuer{})
 
 	_, err := authUsecase.Login(context.Background(), "user@example.com", "secret123")
 	if !errors.Is(err, ErrInvalidCredentials) {
@@ -425,7 +407,7 @@ func TestAuthUsecaseLoginPasswordMismatch(t *testing.T) {
 		},
 	}
 	passwordService := &stubPasswordService{verifyValid: false}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, passwordReader, &stubUserByIDReader{}, passwordService, &stubTokenIssuer{})
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, passwordReader, passwordService, &stubTokenIssuer{})
 
 	_, err := authUsecase.Login(context.Background(), "user@example.com", "secret123")
 	if !errors.Is(err, ErrInvalidCredentials) {
@@ -446,7 +428,7 @@ func TestAuthUsecaseLoginVerifyError(t *testing.T) {
 		},
 	}
 	passwordService := &stubPasswordService{verifyErr: verifyErr}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, passwordReader, &stubUserByIDReader{}, passwordService, &stubTokenIssuer{})
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, passwordReader, passwordService, &stubTokenIssuer{})
 
 	_, err := authUsecase.Login(context.Background(), "user@example.com", "secret123")
 	if !errors.Is(err, verifyErr) {
@@ -468,7 +450,7 @@ func TestAuthUsecaseLoginTokenIssuerError(t *testing.T) {
 	}
 	passwordService := &stubPasswordService{verifyValid: true}
 	tokenIssuer := &stubTokenIssuer{err: tokenErr}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, passwordReader, &stubUserByIDReader{}, passwordService, tokenIssuer)
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, passwordReader, passwordService, tokenIssuer)
 
 	_, err := authUsecase.Login(context.Background(), "user@example.com", "secret123")
 	if !errors.Is(err, tokenErr) {
@@ -480,86 +462,10 @@ func TestAuthUsecaseDummyLoginWrappedSystemUserNotFound(t *testing.T) {
 	t.Parallel()
 
 	systemReader := &stubSystemUserReader{err: fmt.Errorf("read system user: %w", model.ErrUserNotFound)}
-	authUsecase := NewAuthUsecase(systemReader, &stubUserCreator{}, &stubPasswordUserReader{}, &stubUserByIDReader{}, &stubPasswordService{}, &stubTokenIssuer{})
+	authUsecase := NewAuthUsecase(systemReader, &stubUserCreator{}, &stubPasswordUserReader{}, &stubPasswordService{}, &stubTokenIssuer{})
 
 	_, err := authUsecase.DummyLogin(context.Background(), string(model.RoleAdmin))
 	if !errors.Is(err, ErrSystemUserNotFound) {
 		t.Fatalf("expected ErrSystemUserNotFound, got %v", err)
-	}
-}
-
-func TestAuthUsecaseValidateSubjectSuccess(t *testing.T) {
-	t.Parallel()
-
-	userByIDReader := &stubUserByIDReader{
-		user: model.User{
-			ID:    "00000000-0000-0000-0000-000000000010",
-			Role:  model.RoleAdmin,
-			Email: "admin@example.com",
-		},
-	}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, &stubPasswordUserReader{}, userByIDReader, &stubPasswordService{}, &stubTokenIssuer{})
-
-	err := authUsecase.ValidateSubject(context.Background(), "00000000-0000-0000-0000-000000000010", string(model.RoleAdmin))
-	if err != nil {
-		t.Fatalf("validate subject: %v", err)
-	}
-}
-
-func TestAuthUsecaseValidateSubjectUserNotFound(t *testing.T) {
-	t.Parallel()
-
-	userByIDReader := &stubUserByIDReader{err: model.ErrUserNotFound}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, &stubPasswordUserReader{}, userByIDReader, &stubPasswordService{}, &stubTokenIssuer{})
-
-	err := authUsecase.ValidateSubject(context.Background(), "00000000-0000-0000-0000-000000000010", string(model.RoleAdmin))
-	if !errors.Is(err, ErrInvalidSubject) {
-		t.Fatalf("expected ErrInvalidSubject, got %v", err)
-	}
-}
-
-func TestAuthUsecaseValidateSubjectRoleMismatch(t *testing.T) {
-	t.Parallel()
-
-	userByIDReader := &stubUserByIDReader{
-		user: model.User{
-			ID:   "00000000-0000-0000-0000-000000000010",
-			Role: model.RoleUser,
-		},
-	}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, &stubPasswordUserReader{}, userByIDReader, &stubPasswordService{}, &stubTokenIssuer{})
-
-	err := authUsecase.ValidateSubject(context.Background(), "00000000-0000-0000-0000-000000000010", string(model.RoleAdmin))
-	if !errors.Is(err, ErrInvalidSubject) {
-		t.Fatalf("expected ErrInvalidSubject, got %v", err)
-	}
-}
-
-func TestAuthUsecaseValidateSubjectInvalidRole(t *testing.T) {
-	t.Parallel()
-
-	userByIDReader := &stubUserByIDReader{}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, &stubPasswordUserReader{}, userByIDReader, &stubPasswordService{}, &stubTokenIssuer{})
-
-	err := authUsecase.ValidateSubject(context.Background(), "00000000-0000-0000-0000-000000000010", "manager")
-	if !errors.Is(err, ErrInvalidSubject) {
-		t.Fatalf("expected ErrInvalidSubject, got %v", err)
-	}
-
-	if userByIDReader.calls != 0 {
-		t.Fatalf("userByID reader should not be called, got %d calls", userByIDReader.calls)
-	}
-}
-
-func TestAuthUsecaseValidateSubjectGenericReadError(t *testing.T) {
-	t.Parallel()
-
-	readErr := errors.New("read failed")
-	userByIDReader := &stubUserByIDReader{err: readErr}
-	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, &stubPasswordUserReader{}, userByIDReader, &stubPasswordService{}, &stubTokenIssuer{})
-
-	err := authUsecase.ValidateSubject(context.Background(), "00000000-0000-0000-0000-000000000010", string(model.RoleAdmin))
-	if !errors.Is(err, readErr) {
-		t.Fatalf("expected wrapped read error, got %v", err)
 	}
 }

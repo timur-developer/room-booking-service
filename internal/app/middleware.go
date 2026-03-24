@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,7 +13,6 @@ import (
 
 	"test-backend-1-timur-developer/internal/authctx"
 	platformjwt "test-backend-1-timur-developer/internal/platform/jwt"
-	"test-backend-1-timur-developer/internal/usecase"
 )
 
 type accessLogFormatter struct {
@@ -64,11 +62,7 @@ type tokenParser interface {
 	ParseToken(token string) (platformjwt.Claims, error)
 }
 
-type subjectValidator interface {
-	ValidateSubject(ctx context.Context, userID, role string) error
-}
-
-func Authenticator(logger *slog.Logger, parser tokenParser, validator subjectValidator) func(http.Handler) http.Handler {
+func Authenticator(logger *slog.Logger, parser tokenParser) func(http.Handler) http.Handler {
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
 	}
@@ -95,17 +89,6 @@ func Authenticator(logger *slog.Logger, parser tokenParser, validator subjectVal
 				}
 
 				logger.Error("parse token failed", slog.Any("error", err))
-				writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error")
-				return
-			}
-
-			if err := validator.ValidateSubject(r.Context(), claims.UserID, claims.Role); err != nil {
-				if errors.Is(err, usecase.ErrInvalidSubject) {
-					writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
-					return
-				}
-
-				logger.Error("validate subject failed", slog.Any("error", err), slog.String("user_id", claims.UserID), slog.String("role", claims.Role))
 				writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error")
 				return
 			}

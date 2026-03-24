@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -12,7 +11,6 @@ import (
 	"test-backend-1-timur-developer/internal/authctx"
 	"test-backend-1-timur-developer/internal/handler"
 	platformjwt "test-backend-1-timur-developer/internal/platform/jwt"
-	"test-backend-1-timur-developer/internal/usecase"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -30,25 +28,10 @@ func (s stubTokenParser) ParseToken(string) (platformjwt.Claims, error) {
 	return s.claims, nil
 }
 
-type stubSubjectValidator struct {
-	err    error
-	userID string
-	role   string
-	calls  int
-}
-
-func (s *stubSubjectValidator) ValidateSubject(_ context.Context, userID, role string) error {
-	s.calls++
-	s.userID = userID
-	s.role = role
-
-	return s.err
-}
-
 func TestAuthenticatorMissingAuthorization(t *testing.T) {
 	t.Parallel()
 
-	handler := Authenticator(nil, stubTokenParser{}, &stubSubjectValidator{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	handler := Authenticator(nil, stubTokenParser{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("next handler should not be called")
 	}))
 
@@ -69,7 +52,7 @@ func TestAuthenticatorMissingAuthorization(t *testing.T) {
 func TestAuthenticatorInvalidAuthorizationFormat(t *testing.T) {
 	t.Parallel()
 
-	handler := Authenticator(nil, stubTokenParser{}, &stubSubjectValidator{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	handler := Authenticator(nil, stubTokenParser{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("next handler should not be called")
 	}))
 
@@ -87,7 +70,7 @@ func TestAuthenticatorInvalidAuthorizationFormat(t *testing.T) {
 func TestAuthenticatorInvalidToken(t *testing.T) {
 	t.Parallel()
 
-	handler := Authenticator(nil, stubTokenParser{err: platformjwt.ErrInvalidToken}, &stubSubjectValidator{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	handler := Authenticator(nil, stubTokenParser{err: platformjwt.ErrInvalidToken})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("next handler should not be called")
 	}))
 
@@ -105,13 +88,12 @@ func TestAuthenticatorInvalidToken(t *testing.T) {
 func TestAuthenticatorSuccess(t *testing.T) {
 	t.Parallel()
 
-	validator := &stubSubjectValidator{}
 	handler := Authenticator(nil, stubTokenParser{
 		claims: platformjwt.Claims{
 			UserID: "user-id",
 			Role:   "admin",
 		},
-	}, validator)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		subject, ok := authctx.SubjectFromContext(r.Context())
 		if !ok {
 			t.Fatal("expected auth subject in context")
@@ -133,66 +115,12 @@ func TestAuthenticatorSuccess(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("expected status %d, got %d", http.StatusNoContent, rec.Code)
 	}
-
-	if validator.calls != 1 || validator.userID != "user-id" || validator.role != "admin" {
-		t.Fatalf("unexpected validator call: %+v", validator)
-	}
-}
-
-func TestAuthenticatorInvalidSubject(t *testing.T) {
-	t.Parallel()
-
-	handler := Authenticator(nil, stubTokenParser{
-		claims: platformjwt.Claims{
-			UserID: "user-id",
-			Role:   "admin",
-		},
-	}, &stubSubjectValidator{err: usecase.ErrInvalidSubject})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		t.Fatal("next handler should not be called")
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/rooms/list", nil)
-	req.Header.Set("Authorization", "Bearer token")
-	rec := httptest.NewRecorder()
-
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected status %d, got %d", http.StatusUnauthorized, rec.Code)
-	}
 }
 
 func TestAuthenticatorParserInfrastructureError(t *testing.T) {
 	t.Parallel()
 
-	handler := Authenticator(nil, stubTokenParser{err: errors.New("parser failed")}, &stubSubjectValidator{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		t.Fatal("next handler should not be called")
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/rooms/list", nil)
-	req.Header.Set("Authorization", "Bearer token")
-	rec := httptest.NewRecorder()
-
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, rec.Code)
-	}
-
-	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"internal server error\"}}\n" {
-		t.Fatalf("unexpected body: %q", got)
-	}
-}
-
-func TestAuthenticatorValidatorInfrastructureError(t *testing.T) {
-	t.Parallel()
-
-	handler := Authenticator(nil, stubTokenParser{
-		claims: platformjwt.Claims{
-			UserID: "user-id",
-			Role:   "admin",
-		},
-	}, &stubSubjectValidator{err: errors.New("validator failed")})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	handler := Authenticator(nil, stubTokenParser{err: errors.New("parser failed")})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("next handler should not be called")
 	}))
 
@@ -216,7 +144,7 @@ func TestNewRouterWithAuthMiddlewareStillServesInfo(t *testing.T) {
 
 	router := NewRouter(
 		slog.New(slog.NewJSONHandler(io.Discard, nil)),
-		Authenticator(nil, stubTokenParser{err: errors.New("should not be called")}, &stubSubjectValidator{}),
+		Authenticator(nil, stubTokenParser{err: errors.New("should not be called")}),
 		handler.Info(slog.New(slog.NewJSONHandler(io.Discard, nil))),
 		func(r chi.Router) {
 			r.Method(http.MethodPost, "/dummyLogin", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

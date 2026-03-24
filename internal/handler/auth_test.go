@@ -71,10 +71,6 @@ func (s *stubAuthUsecase) Login(_ context.Context, email, password string) (stri
 	return s.loginToken, nil
 }
 
-func (s *stubAuthUsecase) ValidateSubject(_ context.Context, userID, role string) error {
-	return nil
-}
-
 func TestRegisterSuccess(t *testing.T) {
 	t.Parallel()
 

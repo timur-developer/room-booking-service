@@ -49,7 +49,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	jwtService := platformjwt.NewService(cfg.JWTSecret, cfg.JWTTTL, appClock)
 	conferenceService := platformconference.NewService()
 	passwordService := platformpassword.NewService()
-	authUsecase := usecase.NewAuthUsecase(userRepo, userRepo, userRepo, userRepo, passwordService, jwtService)
+	authUsecase := usecase.NewAuthUsecase(userRepo, userRepo, userRepo, passwordService, jwtService)
 	roomUsecase := usecase.NewRoomUsecase(
 		roomRepo,
 		roomRepo,
@@ -84,7 +84,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	authHandler := handler.NewAuthHandler(authUsecase, logger)
 	roomHandler := handler.NewRoomHandler(roomUsecase, logger)
 	bookingHandler := handler.NewBookingHandler(bookingUsecase, logger)
-	router := NewRouter(logger, Authenticator(logger, jwtService, authUsecase), infoHandler, authHandler.RegisterPublic, func(r chi.Router) {
+	router := NewRouter(logger, Authenticator(logger, jwtService), infoHandler, authHandler.RegisterPublic, func(r chi.Router) {
 		roomHandler.RegisterProtected(r)
 		bookingHandler.RegisterProtected(r)
 	})
