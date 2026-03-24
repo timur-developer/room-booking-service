@@ -107,14 +107,14 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var request loginRequest
 
 	if err := decodeStrictJSON(r.Body, &request); err != nil {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid credentials")
 		return
 	}
 
 	request.Email = strings.TrimSpace(request.Email)
 
 	if request.Email == "" || strings.TrimSpace(request.Password) == "" || !isValidEmail(request.Email) {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid credentials")
 		return
 	}
 

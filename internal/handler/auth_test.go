@@ -324,8 +324,12 @@ func TestLoginInvalidPayload(t *testing.T) {
 
 	authHandler.Login(rec, req)
 
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status %d, got %d", http.StatusUnauthorized, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"UNAUTHORIZED\",\"message\":\"invalid credentials\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
 	}
 
 	if authUsecase.loginCalls != 0 {
@@ -344,8 +348,12 @@ func TestLoginWhitespaceOnlyPassword(t *testing.T) {
 
 	authHandler.Login(rec, req)
 
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status %d, got %d", http.StatusUnauthorized, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"UNAUTHORIZED\",\"message\":\"invalid credentials\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
 	}
 
 	if authUsecase.loginCalls != 0 {
@@ -364,8 +372,12 @@ func TestLoginInvalidEmailDomainWithoutDot(t *testing.T) {
 
 	authHandler.Login(rec, req)
 
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status %d, got %d", http.StatusUnauthorized, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"UNAUTHORIZED\",\"message\":\"invalid credentials\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
 	}
 
 	if authUsecase.loginCalls != 0 {
@@ -384,8 +396,12 @@ func TestLoginUnknownField(t *testing.T) {
 
 	authHandler.Login(rec, req)
 
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status %d, got %d", http.StatusUnauthorized, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"UNAUTHORIZED\",\"message\":\"invalid credentials\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
 	}
 
 	if authUsecase.loginCalls != 0 {
