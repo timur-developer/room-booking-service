@@ -34,12 +34,12 @@ import (
 )
 
 const (
-	testE2EDBEnv   = "TEST_E2E_DB_DSN"
-	userSystemID   = "00000000-0000-0000-0000-000000000002"
-	testJWTSecret  = "e2e-test-secret"
-	testJWTTTL     = 24 * time.Hour
-	scheduleStart  = "09:00"
-	scheduleEnd    = "10:00"
+	testE2EDBEnv  = "TEST_E2E_DB_DSN"
+	userSystemID  = "00000000-0000-0000-0000-000000000002"
+	testJWTSecret = "e2e-test-secret"
+	testJWTTTL    = 24 * time.Hour
+	scheduleStart = "09:00"
+	scheduleEnd   = "10:00"
 )
 
 type e2eEnv struct {
@@ -412,7 +412,11 @@ func (e *e2eEnv) doJSON(t *testing.T, req *http.Request, expectedStatus int, dst
 	if err != nil {
 		t.Fatalf("perform request %s %s: %v", req.Method, req.URL.Path, err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			t.Fatalf("close response body: %v", closeErr)
+		}
+	}()
 
 	rawBody, err := io.ReadAll(resp.Body)
 	if err != nil {

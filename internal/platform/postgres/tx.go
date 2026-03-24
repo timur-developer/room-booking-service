@@ -35,7 +35,7 @@ func (m *TxManager) WithinTx(ctx context.Context, fn func(ctx context.Context) e
 	txCtx := context.WithValue(ctx, txContextKey{}, tx)
 	if err := fn(txCtx); err != nil {
 		if rollbackErr := tx.Rollback(ctx); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
-			return fmt.Errorf("rollback tx: %v: %w", rollbackErr, err)
+			return fmt.Errorf("rollback tx: %w: %w", rollbackErr, err)
 		}
 
 		return err

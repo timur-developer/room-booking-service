@@ -73,7 +73,7 @@ func (s *Service) ParseToken(token string) (Claims, error) {
 		return s.secret, nil
 	})
 	if err != nil {
-		return Claims{}, fmt.Errorf("%w: %v", ErrInvalidToken, err)
+		return Claims{}, fmt.Errorf("%w: %w", ErrInvalidToken, err)
 	}
 
 	if !parsed.Valid || !isValidUUID(claims.UserID) || !isValidRole(claims.Role) {

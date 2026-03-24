@@ -33,7 +33,7 @@ func (r *RoomRepository) CreateSlots(ctx context.Context, slots []model.Slot) er
 		}
 
 		base := i*5 + 1
-		query.WriteString(fmt.Sprintf("($%d, $%d, $%d, $%d, $%d)", base, base+1, base+2, base+3, base+4))
+		_, _ = fmt.Fprintf(&query, "($%d, $%d, $%d, $%d, $%d)", base, base+1, base+2, base+3, base+4)
 		params = append(params, slot.ID, slot.RoomID, slot.ScheduleID, slot.Start, slot.End)
 	}
 
