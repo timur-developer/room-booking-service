@@ -12,6 +12,8 @@ import (
 type slotsRepoStub struct {
 	scheduleByRoomID    *model.Schedule
 	scheduleByRoomIDErr error
+	listSchedules       []model.Schedule
+	listSchedulesErr    error
 
 	listResponses []slotsListResult
 	listCallCount int
@@ -49,6 +51,14 @@ func (s *slotsRepoStub) GetScheduleByRoomID(_ context.Context, _ string) (*model
 	}
 
 	return s.scheduleByRoomID, nil
+}
+
+func (s *slotsRepoStub) ListSchedules(_ context.Context) ([]model.Schedule, error) {
+	if s.listSchedulesErr != nil {
+		return nil, s.listSchedulesErr
+	}
+
+	return s.listSchedules, nil
 }
 
 func (s *slotsRepoStub) ListAvailableSlots(_ context.Context, roomID string, from, to time.Time) ([]model.Slot, error) {
@@ -105,6 +115,11 @@ func newSlotsUsecaseForTests(repo *slotsRepoStub, now time.Time) RoomUsecase {
 	return NewRoomUsecase(nil, nil, nil, repo, nil, repo, repo, repo, repo, repo, fakeClock{now: now})
 }
 
+func newSlotWarmupUsecaseForTests(repo *slotsRepoStub, now time.Time) SlotWarmupUsecase {
+	roomUsecase := NewRoomUsecase(nil, nil, nil, nil, repo, repo, repo, repo, nil, repo, fakeClock{now: now})
+	return roomUsecase.(SlotWarmupUsecase)
+}
+
 func TestRoomUsecaseListAvailableSlotsNoSchedule(t *testing.T) {
 	t.Parallel()
 
@@ -138,6 +153,23 @@ func TestRoomUsecaseListAvailableSlotsRoomNotFound(t *testing.T) {
 	)
 	if !errors.Is(err, model.ErrRoomNotFound) {
 		t.Fatalf("expected ErrRoomNotFound, got %v", err)
+	}
+}
+
+func TestRoomUsecaseListAvailableSlotsScheduleReadError(t *testing.T) {
+	t.Parallel()
+
+	readErr := errors.New("read schedule failed")
+	repo := &slotsRepoStub{scheduleByRoomIDErr: readErr}
+	roomUsecase := newSlotsUsecaseForTests(repo, time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC))
+
+	_, err := roomUsecase.ListAvailableSlots(
+		context.Background(),
+		"00000000-0000-0000-0000-000000000010",
+		time.Date(2026, time.March, 23, 0, 0, 0, 0, time.UTC),
+	)
+	if !errors.Is(err, readErr) {
+		t.Fatalf("expected wrapped schedule read error, got %v", err)
 	}
 }
 
@@ -240,6 +272,28 @@ func TestRoomUsecaseListAvailableSlotsReturnsAvailableSlotsWithoutFallback(t *te
 	}
 }
 
+func TestRoomUsecaseListAvailableSlotsFirstReadError(t *testing.T) {
+	t.Parallel()
+
+	readErr := errors.New("list available slots failed")
+	repo := &slotsRepoStub{
+		scheduleByRoomID: &model.Schedule{
+			ID:         "00000000-0000-0000-0000-000000000020",
+			RoomID:     "00000000-0000-0000-0000-000000000010",
+			DaysOfWeek: []int{1},
+			StartTime:  "09:00",
+			EndTime:    "10:00",
+		},
+		listResponses: []slotsListResult{{err: readErr}},
+	}
+	roomUsecase := newSlotsUsecaseForTests(repo, time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC))
+
+	_, err := roomUsecase.ListAvailableSlots(context.Background(), "00000000-0000-0000-0000-000000000010", time.Date(2026, time.March, 23, 0, 0, 0, 0, time.UTC))
+	if !errors.Is(err, readErr) {
+		t.Fatalf("expected wrapped first list error, got %v", err)
+	}
+}
+
 func TestRoomUsecaseListAvailableSlotsReturnsEmptyWhenDayIsAlreadyMaterialized(t *testing.T) {
 	t.Parallel()
 
@@ -317,6 +371,48 @@ func TestRoomUsecaseListAvailableSlotsMaterializesMissingDay(t *testing.T) {
 	}
 	if len(repo.locks) != 1 || !repo.locks[0].Equal(time.Date(2026, time.March, 23, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("unexpected locks: %#v", repo.locks)
+	}
+}
+
+func TestRoomUsecaseListAvailableSlotsSkipsCreateWhenDayMaterializedInsideTx(t *testing.T) {
+	t.Parallel()
+
+	slot := model.Slot{
+		ID:         "00000000-0000-0000-0000-000000000034",
+		RoomID:     "00000000-0000-0000-0000-000000000010",
+		ScheduleID: "00000000-0000-0000-0000-000000000020",
+		Start:      time.Date(2026, time.March, 23, 9, 0, 0, 0, time.UTC),
+		End:        time.Date(2026, time.March, 23, 9, 30, 0, 0, time.UTC),
+	}
+	repo := &slotsRepoStub{
+		scheduleByRoomID: &model.Schedule{
+			ID:         slot.ScheduleID,
+			RoomID:     slot.RoomID,
+			DaysOfWeek: []int{1},
+			StartTime:  "09:00",
+			EndTime:    "10:00",
+		},
+		listResponses: []slotsListResult{
+			{slots: nil},
+			{slots: []model.Slot{slot}},
+		},
+		countResults: []slotsCountResult{
+			{count: 0},
+			{count: 2},
+		},
+	}
+	roomUsecase := newSlotsUsecaseForTests(repo, time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC))
+
+	slots, err := roomUsecase.ListAvailableSlots(context.Background(), slot.RoomID, time.Date(2026, time.March, 23, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("ListAvailableSlots returned error: %v", err)
+	}
+
+	if len(slots) != 1 || slots[0].ID != slot.ID {
+		t.Fatalf("unexpected slots: %#v", slots)
+	}
+	if len(repo.createSlotsCalls) != 0 {
+		t.Fatalf("expected no create slots call, got %d", len(repo.createSlotsCalls))
 	}
 }
 
@@ -572,5 +668,83 @@ func TestExpectedSlotsCountInvalidPersistedSchedule(t *testing.T) {
 	})
 	if !errors.Is(err, ErrInvalidSchedule) {
 		t.Fatalf("expected ErrInvalidSchedule, got %v", err)
+	}
+}
+
+func TestSlotWarmupUsecaseSuccess(t *testing.T) {
+	t.Parallel()
+
+	repo := &slotsRepoStub{
+		listSchedules: []model.Schedule{
+			{
+				ID:         "00000000-0000-0000-0000-000000000020",
+				RoomID:     "00000000-0000-0000-0000-000000000010",
+				DaysOfWeek: []int{1, 3},
+				StartTime:  "09:00",
+				EndTime:    "10:00",
+			},
+			{
+				ID:         "00000000-0000-0000-0000-000000000021",
+				RoomID:     "00000000-0000-0000-0000-000000000011",
+				DaysOfWeek: []int{2},
+				StartTime:  "11:00",
+				EndTime:    "12:00",
+			},
+		},
+		countResults: []slotsCountResult{
+			{count: 0},
+			{count: 0},
+			{count: 0},
+		},
+	}
+	warmupUsecase := newSlotWarmupUsecaseForTests(repo, time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC))
+
+	if err := warmupUsecase.WarmupFutureSlots(context.Background()); err != nil {
+		t.Fatalf("WarmupFutureSlots returned error: %v", err)
+	}
+
+	if repo.withinTxCalls != 3 {
+		t.Fatalf("expected 3 transactions, got %d", repo.withinTxCalls)
+	}
+	if len(repo.createSlotsCalls) != 3 {
+		t.Fatalf("expected 3 create slots calls, got %d", len(repo.createSlotsCalls))
+	}
+}
+
+func TestSlotWarmupUsecaseListSchedulesError(t *testing.T) {
+	t.Parallel()
+
+	listErr := errors.New("list schedules failed")
+	repo := &slotsRepoStub{listSchedulesErr: listErr}
+	warmupUsecase := newSlotWarmupUsecaseForTests(repo, time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC))
+
+	err := warmupUsecase.WarmupFutureSlots(context.Background())
+	if !errors.Is(err, listErr) {
+		t.Fatalf("expected wrapped list schedules error, got %v", err)
+	}
+}
+
+func TestSlotWarmupUsecaseMaterializationError(t *testing.T) {
+	t.Parallel()
+
+	createErr := errors.New("create slots failed")
+	repo := &slotsRepoStub{
+		listSchedules: []model.Schedule{
+			{
+				ID:         "00000000-0000-0000-0000-000000000020",
+				RoomID:     "00000000-0000-0000-0000-000000000010",
+				DaysOfWeek: []int{1},
+				StartTime:  "09:00",
+				EndTime:    "10:00",
+			},
+		},
+		countResults:   []slotsCountResult{{count: 0}},
+		createSlotsErr: createErr,
+	}
+	warmupUsecase := newSlotWarmupUsecaseForTests(repo, time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC))
+
+	err := warmupUsecase.WarmupFutureSlots(context.Background())
+	if !errors.Is(err, createErr) {
+		t.Fatalf("expected wrapped materialization error, got %v", err)
 	}
 }

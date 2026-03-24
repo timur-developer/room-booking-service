@@ -181,6 +181,61 @@ func TestAuthUsecaseDummyLoginSystemUserNotFound(t *testing.T) {
 	}
 }
 
+func TestAuthUsecaseDummyLoginInvalidRole(t *testing.T) {
+	t.Parallel()
+
+	systemReader := &stubSystemUserReader{}
+	tokenIssuer := &stubTokenIssuer{}
+	authUsecase := NewAuthUsecase(systemReader, &stubUserCreator{}, &stubPasswordUserReader{}, &stubUserByIDReader{}, &stubPasswordService{}, tokenIssuer)
+
+	_, err := authUsecase.DummyLogin(context.Background(), "manager")
+	if !errors.Is(err, ErrInvalidRole) {
+		t.Fatalf("expected ErrInvalidRole, got %v", err)
+	}
+
+	if systemReader.calls != 0 {
+		t.Fatalf("system reader should not be called, got %d calls", systemReader.calls)
+	}
+
+	if tokenIssuer.calls != 0 {
+		t.Fatalf("token issuer should not be called, got %d calls", tokenIssuer.calls)
+	}
+}
+
+func TestAuthUsecaseDummyLoginGenericReaderError(t *testing.T) {
+	t.Parallel()
+
+	readErr := errors.New("db unavailable")
+	systemReader := &stubSystemUserReader{err: readErr}
+	authUsecase := NewAuthUsecase(systemReader, &stubUserCreator{}, &stubPasswordUserReader{}, &stubUserByIDReader{}, &stubPasswordService{}, &stubTokenIssuer{})
+
+	_, err := authUsecase.DummyLogin(context.Background(), string(model.RoleAdmin))
+	if !errors.Is(err, readErr) {
+		t.Fatalf("expected wrapped reader error, got %v", err)
+	}
+}
+
+func TestAuthUsecaseDummyLoginTokenIssuerError(t *testing.T) {
+	t.Parallel()
+
+	tokenErr := errors.New("sign failed")
+	systemReader := &stubSystemUserReader{
+		user: model.User{
+			ID:       "00000000-0000-0000-0000-000000000001",
+			Email:    "admin@example.com",
+			Role:     model.RoleAdmin,
+			IsSystem: true,
+		},
+	}
+	tokenIssuer := &stubTokenIssuer{err: tokenErr}
+	authUsecase := NewAuthUsecase(systemReader, &stubUserCreator{}, &stubPasswordUserReader{}, &stubUserByIDReader{}, &stubPasswordService{}, tokenIssuer)
+
+	_, err := authUsecase.DummyLogin(context.Background(), string(model.RoleAdmin))
+	if !errors.Is(err, tokenErr) {
+		t.Fatalf("expected wrapped token issuer error, got %v", err)
+	}
+}
+
 func TestAuthUsecaseRegisterSuccess(t *testing.T) {
 	t.Parallel()
 
@@ -263,6 +318,19 @@ func TestAuthUsecaseRegisterHashError(t *testing.T) {
 	}
 }
 
+func TestAuthUsecaseRegisterGenericCreateError(t *testing.T) {
+	t.Parallel()
+
+	createErr := errors.New("insert failed")
+	userCreator := &stubUserCreator{err: createErr}
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, userCreator, &stubPasswordUserReader{}, &stubUserByIDReader{}, &stubPasswordService{hashValue: "hash"}, &stubTokenIssuer{})
+
+	_, err := authUsecase.Register(context.Background(), "user@example.com", "secret123", string(model.RoleUser))
+	if !errors.Is(err, createErr) {
+		t.Fatalf("expected wrapped create error, got %v", err)
+	}
+}
+
 func TestAuthUsecaseLoginSuccess(t *testing.T) {
 	t.Parallel()
 
@@ -305,6 +373,19 @@ func TestAuthUsecaseLoginUserNotFound(t *testing.T) {
 	_, err := authUsecase.Login(context.Background(), "user@example.com", "secret123")
 	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("expected ErrInvalidCredentials, got %v", err)
+	}
+}
+
+func TestAuthUsecaseLoginGenericReadError(t *testing.T) {
+	t.Parallel()
+
+	readErr := errors.New("select failed")
+	passwordReader := &stubPasswordUserReader{err: readErr}
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, passwordReader, &stubUserByIDReader{}, &stubPasswordService{}, &stubTokenIssuer{})
+
+	_, err := authUsecase.Login(context.Background(), "user@example.com", "secret123")
+	if !errors.Is(err, readErr) {
+		t.Fatalf("expected wrapped read error, got %v", err)
 	}
 }
 
@@ -451,5 +532,34 @@ func TestAuthUsecaseValidateSubjectRoleMismatch(t *testing.T) {
 	err := authUsecase.ValidateSubject(context.Background(), "00000000-0000-0000-0000-000000000010", string(model.RoleAdmin))
 	if !errors.Is(err, ErrInvalidSubject) {
 		t.Fatalf("expected ErrInvalidSubject, got %v", err)
+	}
+}
+
+func TestAuthUsecaseValidateSubjectInvalidRole(t *testing.T) {
+	t.Parallel()
+
+	userByIDReader := &stubUserByIDReader{}
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, &stubPasswordUserReader{}, userByIDReader, &stubPasswordService{}, &stubTokenIssuer{})
+
+	err := authUsecase.ValidateSubject(context.Background(), "00000000-0000-0000-0000-000000000010", "manager")
+	if !errors.Is(err, ErrInvalidSubject) {
+		t.Fatalf("expected ErrInvalidSubject, got %v", err)
+	}
+
+	if userByIDReader.calls != 0 {
+		t.Fatalf("userByID reader should not be called, got %d calls", userByIDReader.calls)
+	}
+}
+
+func TestAuthUsecaseValidateSubjectGenericReadError(t *testing.T) {
+	t.Parallel()
+
+	readErr := errors.New("read failed")
+	userByIDReader := &stubUserByIDReader{err: readErr}
+	authUsecase := NewAuthUsecase(&stubSystemUserReader{}, &stubUserCreator{}, &stubPasswordUserReader{}, userByIDReader, &stubPasswordService{}, &stubTokenIssuer{})
+
+	err := authUsecase.ValidateSubject(context.Background(), "00000000-0000-0000-0000-000000000010", string(model.RoleAdmin))
+	if !errors.Is(err, readErr) {
+		t.Fatalf("expected wrapped read error, got %v", err)
 	}
 }

@@ -147,6 +147,25 @@ func TestRoomUsecaseCreateScheduleForbidden(t *testing.T) {
 	}
 }
 
+func TestRoomUsecaseCreateScheduleBlankRoomID(t *testing.T) {
+	t.Parallel()
+
+	repo := &scheduleRepoStub{}
+	roomUsecase := newScheduleUsecaseForTests(repo, time.Time{})
+
+	_, err := roomUsecase.CreateSchedule(
+		context.Background(),
+		string(model.RoleAdmin),
+		"   ",
+		[]int{1, 2},
+		"09:00",
+		"10:00",
+	)
+	if !errors.Is(err, ErrInvalidSchedule) {
+		t.Fatalf("expected ErrInvalidSchedule, got %v", err)
+	}
+}
+
 func TestRoomUsecaseCreateScheduleInvalidDays(t *testing.T) {
 	t.Parallel()
 
@@ -218,6 +237,43 @@ func TestRoomUsecaseCreateScheduleInvalidWindow(t *testing.T) {
 	}
 }
 
+func TestRoomUsecaseCreateScheduleMalformedTime(t *testing.T) {
+	t.Parallel()
+
+	repo := &scheduleRepoStub{}
+	roomUsecase := newScheduleUsecaseForTests(repo, time.Time{})
+
+	testCases := []struct {
+		name      string
+		startTime string
+		endTime   string
+	}{
+		{name: "bad_start_format", startTime: "bad", endTime: "10:00"},
+		{name: "bad_end_format", startTime: "09:00", endTime: "bad"},
+		{name: "hour_out_of_range", startTime: "24:00", endTime: "10:00"},
+		{name: "minute_out_of_range", startTime: "09:60", endTime: "10:00"},
+	}
+
+	for _, tc := range testCases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := roomUsecase.CreateSchedule(
+				context.Background(),
+				string(model.RoleAdmin),
+				"00000000-0000-0000-0000-000000000010",
+				[]int{1, 2},
+				tc.startTime,
+				tc.endTime,
+			)
+			if !errors.Is(err, ErrInvalidSchedule) {
+				t.Fatalf("expected ErrInvalidSchedule, got %v", err)
+			}
+		})
+	}
+}
+
 func TestRoomUsecaseCreateScheduleRepositoryErrors(t *testing.T) {
 	t.Parallel()
 
@@ -249,6 +305,30 @@ func TestRoomUsecaseCreateScheduleRepositoryErrors(t *testing.T) {
 				t.Fatalf("expected %v, got %v", tc.err, err)
 			}
 		})
+	}
+}
+
+func TestRoomUsecaseCreateScheduleGenericRepositoryError(t *testing.T) {
+	t.Parallel()
+
+	repoErr := errors.New("insert failed")
+	repo := &scheduleRepoStub{createScheduleErr: repoErr}
+	roomUsecase := newScheduleUsecaseForTests(repo, time.Time{})
+
+	_, err := roomUsecase.CreateSchedule(
+		context.Background(),
+		string(model.RoleAdmin),
+		" 00000000-0000-0000-0000-000000000010 ",
+		[]int{1, 2},
+		"09:00",
+		"10:00",
+	)
+	if !errors.Is(err, repoErr) {
+		t.Fatalf("expected wrapped repository error, got %v", err)
+	}
+
+	if repo.createSchedule.RoomID != "00000000-0000-0000-0000-000000000010" {
+		t.Fatalf("expected trimmed room id, got %q", repo.createSchedule.RoomID)
 	}
 }
 

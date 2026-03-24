@@ -47,6 +47,19 @@ func TestRoomUsecaseCreateRoomForbidden(t *testing.T) {
 	}
 }
 
+func TestRoomUsecaseCreateRoomRepositoryError(t *testing.T) {
+	t.Parallel()
+
+	createErr := errors.New("insert failed")
+	repo := &stubRoomRepository{createErr: createErr}
+	roomUsecase := newRoomUsecaseForTests(repo, time.Time{})
+
+	_, err := roomUsecase.CreateRoom(context.Background(), string(model.RoleAdmin), "Room", nil, nil)
+	if !errors.Is(err, createErr) {
+		t.Fatalf("expected wrapped create error, got %v", err)
+	}
+}
+
 func TestRoomUsecaseListRoomsSuccessForUser(t *testing.T) {
 	t.Parallel()
 
@@ -61,5 +74,18 @@ func TestRoomUsecaseListRoomsSuccessForUser(t *testing.T) {
 
 	if len(rooms) != 1 || rooms[0].ID != "room-1" {
 		t.Fatalf("unexpected rooms: %#v", rooms)
+	}
+}
+
+func TestRoomUsecaseListRoomsRepositoryError(t *testing.T) {
+	t.Parallel()
+
+	listErr := errors.New("select failed")
+	repo := &stubRoomRepository{listErr: listErr}
+	roomUsecase := newRoomUsecaseForTests(repo, time.Time{})
+
+	_, err := roomUsecase.ListRooms(context.Background())
+	if !errors.Is(err, listErr) {
+		t.Fatalf("expected wrapped list error, got %v", err)
 	}
 }

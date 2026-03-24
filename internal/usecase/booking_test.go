@@ -14,6 +14,7 @@ import (
 type stubBookingRepository struct {
 	createBookingResults []*model.Booking
 	createBookingErr     error
+	createBookingErrs    []error
 	createBookingCalls   int
 	createBookingInput   []model.Booking
 	createBookingNow     []time.Time
@@ -62,11 +63,15 @@ func (s *stubBookingRepository) CreateBooking(_ context.Context, booking model.B
 	s.createBookingInput = append(s.createBookingInput, booking)
 	s.createBookingNow = append(s.createBookingNow, now)
 
+	index := s.createBookingCalls - 1
+	if index >= 0 && index < len(s.createBookingErrs) && s.createBookingErrs[index] != nil {
+		return nil, s.createBookingErrs[index]
+	}
+
 	if s.createBookingErr != nil {
 		return nil, s.createBookingErr
 	}
 
-	index := s.createBookingCalls - 1
 	if index >= 0 && index < len(s.createBookingResults) {
 		return s.createBookingResults[index], nil
 	}
@@ -227,6 +232,24 @@ func TestBookingUsecaseCreateBookingForbiddenForAdmin(t *testing.T) {
 	}
 }
 
+func TestBookingUsecaseCreateBookingCreateError(t *testing.T) {
+	t.Parallel()
+
+	createErr := errors.New("insert failed")
+	bookingUsecase := newBookingUsecaseForTests(&stubBookingRepository{createBookingErr: createErr}, time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC))
+
+	_, err := bookingUsecase.CreateBooking(
+		context.Background(),
+		string(model.RoleUser),
+		"00000000-0000-0000-0000-000000000001",
+		"00000000-0000-0000-0000-000000000030",
+		false,
+	)
+	if !errors.Is(err, createErr) {
+		t.Fatalf("expected wrapped create error, got %v", err)
+	}
+}
+
 func TestBookingUsecaseCreateBookingSlotNotFound(t *testing.T) {
 	t.Parallel()
 
@@ -246,6 +269,29 @@ func TestBookingUsecaseCreateBookingSlotNotFound(t *testing.T) {
 	)
 	if !errors.Is(err, model.ErrSlotNotFound) {
 		t.Fatalf("expected ErrSlotNotFound, got %v", err)
+	}
+}
+
+func TestBookingUsecaseCreateBookingSlotStateError(t *testing.T) {
+	t.Parallel()
+
+	stateErr := errors.New("slot lookup failed")
+	now := time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC)
+	repo := &stubBookingRepository{
+		createBookingResults: []*model.Booking{nil},
+		slotStateErr:         stateErr,
+	}
+	bookingUsecase := newBookingUsecaseForTests(repo, now)
+
+	_, err := bookingUsecase.CreateBooking(
+		context.Background(),
+		string(model.RoleUser),
+		"00000000-0000-0000-0000-000000000001",
+		"00000000-0000-0000-0000-000000000030",
+		false,
+	)
+	if !errors.Is(err, stateErr) {
+		t.Fatalf("expected wrapped slot state error, got %v", err)
 	}
 }
 
@@ -362,6 +408,33 @@ func TestBookingUsecaseCreateBookingRetryConflict(t *testing.T) {
 	)
 	if !errors.Is(err, ErrSlotAlreadyBooked) {
 		t.Fatalf("expected ErrSlotAlreadyBooked, got %v", err)
+	}
+}
+
+func TestBookingUsecaseCreateBookingRetryCreateError(t *testing.T) {
+	t.Parallel()
+
+	retryErr := errors.New("retry insert failed")
+	now := time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC)
+	repo := &stubBookingRepository{
+		createBookingResults: []*model.Booking{nil},
+		createBookingErrs:    []error{nil, retryErr},
+		slotState: model.SlotState{
+			Exists:  true,
+			StartAt: now.Add(30 * time.Minute),
+		},
+	}
+	bookingUsecase := newBookingUsecaseForTests(repo, now)
+
+	_, err := bookingUsecase.CreateBooking(
+		context.Background(),
+		string(model.RoleUser),
+		"00000000-0000-0000-0000-000000000001",
+		"00000000-0000-0000-0000-000000000030",
+		false,
+	)
+	if !errors.Is(err, retryErr) {
+		t.Fatalf("expected wrapped retry create error, got %v", err)
 	}
 }
 
@@ -519,6 +592,41 @@ func TestBookingUsecaseCreateBookingConferenceLinkSaveNoopIsNonFatal(t *testing.
 	}
 }
 
+func TestBookingUsecaseCreateBookingConferenceLinkSaveNilBookingIsNonFatal(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC)
+	conferenceLink := "https://conference.local/bookings/00000000-0000-0000-0000-000000000040"
+	expected := &model.Booking{
+		ID:        "00000000-0000-0000-0000-000000000040",
+		SlotID:    "00000000-0000-0000-0000-000000000030",
+		UserID:    "00000000-0000-0000-0000-000000000001",
+		Status:    model.BookingStatusActive,
+		CreatedAt: now,
+	}
+	repo := &stubBookingRepository{
+		createBookingResults:       []*model.Booking{expected},
+		createConferenceLinkResult: conferenceLink,
+		saveConferenceLinkResult:   nil,
+	}
+	bookingUsecase := newBookingUsecaseForTests(repo, now)
+
+	booking, err := bookingUsecase.CreateBooking(
+		context.Background(),
+		string(model.RoleUser),
+		"00000000-0000-0000-0000-000000000001",
+		"00000000-0000-0000-0000-000000000030",
+		true,
+	)
+	if err != nil {
+		t.Fatalf("CreateBooking returned error: %v", err)
+	}
+
+	if booking.ConferenceLink != nil {
+		t.Fatalf("expected original booking without conference link, got %#v", booking)
+	}
+}
+
 func TestBookingUsecaseListBookingsSuccess(t *testing.T) {
 	t.Parallel()
 
@@ -542,6 +650,30 @@ func TestBookingUsecaseListBookingsSuccess(t *testing.T) {
 
 	if repo.listBookingsPage != 2 || repo.listBookingsPageSize != 3 {
 		t.Fatalf("unexpected pagination input: page=%d pageSize=%d", repo.listBookingsPage, repo.listBookingsPageSize)
+	}
+}
+
+func TestBookingUsecaseListBookingsForbiddenForUser(t *testing.T) {
+	t.Parallel()
+
+	bookingUsecase := newBookingUsecaseForTests(&stubBookingRepository{}, time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC))
+
+	_, _, err := bookingUsecase.ListBookings(context.Background(), string(model.RoleUser), 1, 20)
+	if !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden, got %v", err)
+	}
+}
+
+func TestBookingUsecaseListBookingsRepositoryError(t *testing.T) {
+	t.Parallel()
+
+	listErr := errors.New("list failed")
+	repo := &stubBookingRepository{listBookingsErr: listErr}
+	bookingUsecase := newBookingUsecaseForTests(repo, time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC))
+
+	_, _, err := bookingUsecase.ListBookings(context.Background(), string(model.RoleAdmin), 1, 20)
+	if !errors.Is(err, listErr) {
+		t.Fatalf("expected wrapped list error, got %v", err)
 	}
 }
 
@@ -594,6 +726,23 @@ func TestBookingUsecaseListMyBookingsForbiddenForAdmin(t *testing.T) {
 	}
 }
 
+func TestBookingUsecaseListMyBookingsRepositoryError(t *testing.T) {
+	t.Parallel()
+
+	listErr := errors.New("list my bookings failed")
+	repo := &stubBookingRepository{listMyBookingsErr: listErr}
+	bookingUsecase := newBookingUsecaseForTests(repo, time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC))
+
+	_, err := bookingUsecase.ListMyBookings(
+		context.Background(),
+		string(model.RoleUser),
+		"00000000-0000-0000-0000-000000000001",
+	)
+	if !errors.Is(err, listErr) {
+		t.Fatalf("expected wrapped list my bookings error, got %v", err)
+	}
+}
+
 func TestBookingUsecaseCancelBookingSuccess(t *testing.T) {
 	t.Parallel()
 
@@ -628,6 +777,24 @@ func TestBookingUsecaseCancelBookingSuccess(t *testing.T) {
 
 	if repo.cancelBookingID != "00000000-0000-0000-0000-000000000040" {
 		t.Fatalf("unexpected booking id: %q", repo.cancelBookingID)
+	}
+}
+
+func TestBookingUsecaseCancelBookingRepositoryError(t *testing.T) {
+	t.Parallel()
+
+	cancelErr := errors.New("update failed")
+	repo := &stubBookingRepository{cancelBookingErr: cancelErr}
+	bookingUsecase := newBookingUsecaseForTests(repo, time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC))
+
+	_, err := bookingUsecase.CancelBooking(
+		context.Background(),
+		string(model.RoleUser),
+		"00000000-0000-0000-0000-000000000001",
+		"00000000-0000-0000-0000-000000000040",
+	)
+	if !errors.Is(err, cancelErr) {
+		t.Fatalf("expected wrapped cancel error, got %v", err)
 	}
 }
 
@@ -712,6 +879,54 @@ func TestBookingUsecaseCancelBookingNotFound(t *testing.T) {
 	)
 	if !errors.Is(err, model.ErrBookingNotFound) {
 		t.Fatalf("expected ErrBookingNotFound, got %v", err)
+	}
+}
+
+func TestBookingUsecaseCancelBookingStateReadError(t *testing.T) {
+	t.Parallel()
+
+	stateErr := errors.New("read booking state failed")
+	repo := &stubBookingRepository{
+		cancelBookingResults: []*model.Booking{nil},
+		bookingStateErr:      stateErr,
+	}
+	bookingUsecase := newBookingUsecaseForTests(repo, time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC))
+
+	_, err := bookingUsecase.CancelBooking(
+		context.Background(),
+		string(model.RoleUser),
+		"00000000-0000-0000-0000-000000000001",
+		"00000000-0000-0000-0000-000000000040",
+	)
+	if !errors.Is(err, stateErr) {
+		t.Fatalf("expected wrapped booking state error, got %v", err)
+	}
+}
+
+func TestBookingUsecaseCancelBookingInconsistentState(t *testing.T) {
+	t.Parallel()
+
+	repo := &stubBookingRepository{
+		cancelBookingResults: []*model.Booking{nil},
+		bookingState: model.BookingState{
+			Exists: true,
+			Booking: model.Booking{
+				ID:     "00000000-0000-0000-0000-000000000040",
+				UserID: "00000000-0000-0000-0000-000000000001",
+				Status: model.BookingStatusActive,
+			},
+		},
+	}
+	bookingUsecase := newBookingUsecaseForTests(repo, time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC))
+
+	_, err := bookingUsecase.CancelBooking(
+		context.Background(),
+		string(model.RoleUser),
+		"00000000-0000-0000-0000-000000000001",
+		"00000000-0000-0000-0000-000000000040",
+	)
+	if err == nil || err.Error() != "booking cancellation state is inconsistent" {
+		t.Fatalf("expected inconsistent state error, got %v", err)
 	}
 }
 
