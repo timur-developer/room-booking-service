@@ -30,8 +30,8 @@ type BookingHandler struct {
 }
 
 type createBookingRequest struct {
-	SlotID               string `json:"slotId"`
-	CreateConferenceLink bool   `json:"createConferenceLink"`
+	SlotID               string       `json:"slotId"`
+	CreateConferenceLink optionalBool `json:"createConferenceLink"`
 }
 
 type bookingResponse struct {
@@ -64,6 +64,18 @@ type paginationResponse struct {
 	Page     int `json:"page"`
 	PageSize int `json:"pageSize"`
 	Total    int `json:"total"`
+}
+
+type optionalBool struct {
+	value bool
+}
+
+func (b *optionalBool) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return errors.New("null is not allowed")
+	}
+
+	return json.Unmarshal(data, &b.value)
 }
 
 func NewBookingHandler(bookingUsecase usecase.BookingUsecase, logger *slog.Logger) *BookingHandler {
@@ -113,7 +125,7 @@ func (h *BookingHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 		subject.Role,
 		subject.UserID,
 		request.SlotID,
-		request.CreateConferenceLink,
+		request.CreateConferenceLink.value,
 	)
 	if err != nil {
 		switch {

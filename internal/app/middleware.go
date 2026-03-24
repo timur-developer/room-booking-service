@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 
 	"test-backend-1-timur-developer/internal/authctx"
 	platformjwt "test-backend-1-timur-developer/internal/platform/jwt"
+	"test-backend-1-timur-developer/internal/usecase"
 )
 
 type accessLogFormatter struct {
@@ -61,7 +63,11 @@ type tokenParser interface {
 	ParseToken(token string) (platformjwt.Claims, error)
 }
 
-func Authenticator(parser tokenParser) func(http.Handler) http.Handler {
+type subjectValidator interface {
+	ValidateSubject(ctx context.Context, userID, role string) error
+}
+
+func Authenticator(parser tokenParser, validator subjectValidator) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			header := strings.TrimSpace(r.Header.Get("Authorization"))
@@ -79,6 +85,16 @@ func Authenticator(parser tokenParser) func(http.Handler) http.Handler {
 			claims, err := parser.ParseToken(parts[1])
 			if err != nil {
 				if errors.Is(err, platformjwt.ErrInvalidToken) {
+					writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+					return
+				}
+
+				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+				return
+			}
+
+			if err := validator.ValidateSubject(r.Context(), claims.UserID, claims.Role); err != nil {
+				if errors.Is(err, usecase.ErrInvalidSubject) {
 					writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
 					return
 				}

@@ -11,6 +11,7 @@ import (
 	"test-backend-1-timur-developer/internal/config"
 	"test-backend-1-timur-developer/internal/handler"
 	"test-backend-1-timur-developer/internal/platform/clock"
+	platformconference "test-backend-1-timur-developer/internal/platform/conference"
 	platformjwt "test-backend-1-timur-developer/internal/platform/jwt"
 	platformpassword "test-backend-1-timur-developer/internal/platform/password"
 	"test-backend-1-timur-developer/internal/platform/postgres"
@@ -51,8 +52,9 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	bookingRepo := repository.NewBookingRepository(db)
 	txManager := postgres.NewTxManager(db)
 	jwtService := platformjwt.NewService(cfg.JWTSecret, cfg.JWTTTL, appClock)
+	conferenceService := platformconference.NewService()
 	passwordService := platformpassword.NewService()
-	authUsecase := usecase.NewAuthUsecase(userRepo, userRepo, userRepo, passwordService, jwtService)
+	authUsecase := usecase.NewAuthUsecase(userRepo, userRepo, userRepo, userRepo, passwordService, jwtService)
 	roomUsecase := usecase.NewRoomUsecase(
 		roomRepo,
 		roomRepo,
@@ -71,12 +73,23 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		db.Close()
 		return nil, fmt.Errorf("room usecase does not implement slot warmup usecase")
 	}
-	bookingUsecase := usecase.NewBookingUsecase(bookingRepo, bookingRepo, bookingRepo, bookingRepo, bookingRepo, bookingRepo, appClock)
+	bookingUsecase := usecase.NewBookingUsecase(
+		bookingRepo,
+		bookingRepo,
+		bookingRepo,
+		bookingRepo,
+		bookingRepo,
+		bookingRepo,
+		conferenceService,
+		bookingRepo,
+		appClock,
+		logger,
+	)
 	infoHandler := handler.Info(logger)
 	authHandler := handler.NewAuthHandler(authUsecase, logger)
 	roomHandler := handler.NewRoomHandler(roomUsecase, logger)
 	bookingHandler := handler.NewBookingHandler(bookingUsecase, logger)
-	router := NewRouter(logger, Authenticator(jwtService), infoHandler, authHandler.RegisterPublic, func(r chi.Router) {
+	router := NewRouter(logger, Authenticator(jwtService, authUsecase), infoHandler, authHandler.RegisterPublic, func(r chi.Router) {
 		roomHandler.RegisterProtected(r)
 		bookingHandler.RegisterProtected(r)
 	})

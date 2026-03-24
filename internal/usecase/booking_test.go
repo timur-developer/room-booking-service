@@ -3,6 +3,8 @@ package usecase
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -41,6 +43,18 @@ type stubBookingRepository struct {
 	listMyBookingsErr    error
 	listMyBookingsUserID string
 	listMyBookingsNow    time.Time
+
+	saveConferenceLinkResult  *model.Booking
+	saveConferenceLinkUpdated bool
+	saveConferenceLinkErr     error
+	saveConferenceLinkCalls   int
+	saveConferenceLinkID      string
+	saveConferenceLinkValue   string
+
+	createConferenceLinkResult string
+	createConferenceLinkErr    error
+	createConferenceLinkCalls  int
+	createConferenceLinkID     string
 }
 
 func (s *stubBookingRepository) CreateBooking(_ context.Context, booking model.Booking, now time.Time) (*model.Booking, error) {
@@ -120,8 +134,42 @@ func (s *stubBookingRepository) ListUserFutureBookings(_ context.Context, userID
 	return s.listMyBookingsResult, nil
 }
 
+func (s *stubBookingRepository) SaveConferenceLink(_ context.Context, bookingID, conferenceLink string) (*model.Booking, bool, error) {
+	s.saveConferenceLinkCalls++
+	s.saveConferenceLinkID = bookingID
+	s.saveConferenceLinkValue = conferenceLink
+
+	if s.saveConferenceLinkErr != nil {
+		return nil, false, s.saveConferenceLinkErr
+	}
+
+	return s.saveConferenceLinkResult, s.saveConferenceLinkUpdated, nil
+}
+
+func (s *stubBookingRepository) CreateConferenceLink(_ context.Context, bookingID string) (string, error) {
+	s.createConferenceLinkCalls++
+	s.createConferenceLinkID = bookingID
+
+	if s.createConferenceLinkErr != nil {
+		return "", s.createConferenceLinkErr
+	}
+
+	return s.createConferenceLinkResult, nil
+}
+
 func newBookingUsecaseForTests(repo *stubBookingRepository, now time.Time) BookingUsecase {
-	return NewBookingUsecase(repo, repo, repo, repo, repo, repo, fakeClock{now: now})
+	return NewBookingUsecase(
+		repo,
+		repo,
+		repo,
+		repo,
+		repo,
+		repo,
+		repo,
+		repo,
+		fakeClock{now: now},
+		slog.New(slog.NewJSONHandler(io.Discard, nil)),
+	)
 }
 
 func TestBookingUsecaseCreateBookingSuccess(t *testing.T) {
@@ -155,6 +203,10 @@ func TestBookingUsecaseCreateBookingSuccess(t *testing.T) {
 
 	if repo.createBookingCalls != 1 {
 		t.Fatalf("expected 1 create call, got %d", repo.createBookingCalls)
+	}
+
+	if repo.createConferenceLinkCalls != 0 {
+		t.Fatalf("expected no conference link calls, got %d", repo.createConferenceLinkCalls)
 	}
 }
 
@@ -310,6 +362,160 @@ func TestBookingUsecaseCreateBookingRetryConflict(t *testing.T) {
 	)
 	if !errors.Is(err, ErrSlotAlreadyBooked) {
 		t.Fatalf("expected ErrSlotAlreadyBooked, got %v", err)
+	}
+}
+
+func TestBookingUsecaseCreateBookingWithConferenceLink(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC)
+	conferenceLink := "https://conference.local/bookings/00000000-0000-0000-0000-000000000040"
+	expected := &model.Booking{
+		ID:             "00000000-0000-0000-0000-000000000040",
+		SlotID:         "00000000-0000-0000-0000-000000000030",
+		UserID:         "00000000-0000-0000-0000-000000000001",
+		Status:         model.BookingStatusActive,
+		ConferenceLink: &conferenceLink,
+		CreatedAt:      now,
+	}
+	repo := &stubBookingRepository{
+		createBookingResults:       []*model.Booking{expected},
+		createConferenceLinkResult: conferenceLink,
+		saveConferenceLinkResult:   expected,
+		saveConferenceLinkUpdated:  true,
+	}
+	bookingUsecase := newBookingUsecaseForTests(repo, now)
+
+	booking, err := bookingUsecase.CreateBooking(
+		context.Background(),
+		string(model.RoleUser),
+		"00000000-0000-0000-0000-000000000001",
+		"00000000-0000-0000-0000-000000000030",
+		true,
+	)
+	if err != nil {
+		t.Fatalf("CreateBooking returned error: %v", err)
+	}
+
+	if booking.ConferenceLink == nil || *booking.ConferenceLink != conferenceLink {
+		t.Fatalf("unexpected conference link: %#v", booking)
+	}
+
+	if repo.createConferenceLinkCalls != 1 {
+		t.Fatalf("expected 1 conference link call, got %d", repo.createConferenceLinkCalls)
+	}
+
+	if repo.saveConferenceLinkCalls != 1 {
+		t.Fatalf("expected 1 save conference link call, got %d", repo.saveConferenceLinkCalls)
+	}
+}
+
+func TestBookingUsecaseCreateBookingConferenceLinkCreationFailureIsNonFatal(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC)
+	expected := &model.Booking{
+		ID:        "00000000-0000-0000-0000-000000000040",
+		SlotID:    "00000000-0000-0000-0000-000000000030",
+		UserID:    "00000000-0000-0000-0000-000000000001",
+		Status:    model.BookingStatusActive,
+		CreatedAt: now,
+	}
+	repo := &stubBookingRepository{
+		createBookingResults:    []*model.Booking{expected},
+		createConferenceLinkErr: errors.New("conference unavailable"),
+	}
+	bookingUsecase := newBookingUsecaseForTests(repo, now)
+
+	booking, err := bookingUsecase.CreateBooking(
+		context.Background(),
+		string(model.RoleUser),
+		"00000000-0000-0000-0000-000000000001",
+		"00000000-0000-0000-0000-000000000030",
+		true,
+	)
+	if err != nil {
+		t.Fatalf("CreateBooking returned error: %v", err)
+	}
+
+	if booking.ConferenceLink != nil {
+		t.Fatalf("expected nil conference link, got %#v", booking.ConferenceLink)
+	}
+
+	if repo.saveConferenceLinkCalls != 0 {
+		t.Fatalf("expected no save conference link calls, got %d", repo.saveConferenceLinkCalls)
+	}
+}
+
+func TestBookingUsecaseCreateBookingConferenceLinkSaveFailureIsNonFatal(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC)
+	conferenceLink := "https://conference.local/bookings/00000000-0000-0000-0000-000000000040"
+	expected := &model.Booking{
+		ID:        "00000000-0000-0000-0000-000000000040",
+		SlotID:    "00000000-0000-0000-0000-000000000030",
+		UserID:    "00000000-0000-0000-0000-000000000001",
+		Status:    model.BookingStatusActive,
+		CreatedAt: now,
+	}
+	repo := &stubBookingRepository{
+		createBookingResults:       []*model.Booking{expected},
+		createConferenceLinkResult: conferenceLink,
+		saveConferenceLinkErr:      errors.New("db update failed"),
+	}
+	bookingUsecase := newBookingUsecaseForTests(repo, now)
+
+	booking, err := bookingUsecase.CreateBooking(
+		context.Background(),
+		string(model.RoleUser),
+		"00000000-0000-0000-0000-000000000001",
+		"00000000-0000-0000-0000-000000000030",
+		true,
+	)
+	if err != nil {
+		t.Fatalf("CreateBooking returned error: %v", err)
+	}
+
+	if booking.ConferenceLink != nil {
+		t.Fatalf("expected nil conference link, got %#v", booking.ConferenceLink)
+	}
+}
+
+func TestBookingUsecaseCreateBookingConferenceLinkSaveNoopIsNonFatal(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC)
+	conferenceLink := "https://conference.local/bookings/00000000-0000-0000-0000-000000000040"
+	expected := &model.Booking{
+		ID:             "00000000-0000-0000-0000-000000000040",
+		SlotID:         "00000000-0000-0000-0000-000000000030",
+		UserID:         "00000000-0000-0000-0000-000000000001",
+		Status:         model.BookingStatusActive,
+		ConferenceLink: &conferenceLink,
+		CreatedAt:      now,
+	}
+	repo := &stubBookingRepository{
+		createBookingResults:       []*model.Booking{expected},
+		createConferenceLinkResult: conferenceLink,
+		saveConferenceLinkResult:   expected,
+		saveConferenceLinkUpdated:  false,
+	}
+	bookingUsecase := newBookingUsecaseForTests(repo, now)
+
+	booking, err := bookingUsecase.CreateBooking(
+		context.Background(),
+		string(model.RoleUser),
+		"00000000-0000-0000-0000-000000000001",
+		"00000000-0000-0000-0000-000000000030",
+		true,
+	)
+	if err != nil {
+		t.Fatalf("CreateBooking returned error: %v", err)
+	}
+
+	if booking.ConferenceLink == nil || *booking.ConferenceLink != conferenceLink {
+		t.Fatalf("unexpected conference link: %#v", booking)
 	}
 }
 

@@ -134,6 +134,101 @@ func TestCreateBookingSuccess(t *testing.T) {
 	}
 }
 
+func TestCreateBookingPassesConferenceLinkFlag(t *testing.T) {
+	t.Parallel()
+
+	bookingUsecase := &stubBookingUsecase{
+		createBookingResult: model.Booking{
+			ID:        "00000000-0000-0000-0000-000000000040",
+			SlotID:    "00000000-0000-0000-0000-000000000030",
+			UserID:    "00000000-0000-0000-0000-000000000001",
+			Status:    model.BookingStatusActive,
+			CreatedAt: time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC),
+		},
+	}
+	bookingHandler := NewBookingHandler(bookingUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	req := httptest.NewRequest(http.MethodPost, "/bookings/create", strings.NewReader(`{"slotId":"00000000-0000-0000-0000-000000000030","createConferenceLink":true}`))
+	req = req.WithContext(authctx.WithSubject(req.Context(), authctx.Subject{
+		UserID: "00000000-0000-0000-0000-000000000001",
+		Role:   string(model.RoleUser),
+	}))
+	rec := httptest.NewRecorder()
+
+	bookingHandler.CreateBooking(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected status %d, got %d", http.StatusCreated, rec.Code)
+	}
+
+	if !bookingUsecase.createConferenceLink {
+		t.Fatalf("expected createConferenceLink to be true")
+	}
+}
+
+func TestCreateBookingSuccessWithConferenceLink(t *testing.T) {
+	t.Parallel()
+
+	conferenceLink := "https://conference.local/bookings/00000000-0000-0000-0000-000000000040"
+	bookingUsecase := &stubBookingUsecase{
+		createBookingResult: model.Booking{
+			ID:             "00000000-0000-0000-0000-000000000040",
+			SlotID:         "00000000-0000-0000-0000-000000000030",
+			UserID:         "00000000-0000-0000-0000-000000000001",
+			Status:         model.BookingStatusActive,
+			ConferenceLink: &conferenceLink,
+			CreatedAt:      time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC),
+		},
+	}
+	bookingHandler := NewBookingHandler(bookingUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	req := httptest.NewRequest(http.MethodPost, "/bookings/create", strings.NewReader(`{"slotId":"00000000-0000-0000-0000-000000000030","createConferenceLink":true}`))
+	req = req.WithContext(authctx.WithSubject(req.Context(), authctx.Subject{
+		UserID: "00000000-0000-0000-0000-000000000001",
+		Role:   string(model.RoleUser),
+	}))
+	rec := httptest.NewRecorder()
+
+	bookingHandler.CreateBooking(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected status %d, got %d", http.StatusCreated, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"booking\":{\"id\":\"00000000-0000-0000-0000-000000000040\",\"slotId\":\"00000000-0000-0000-0000-000000000030\",\"userId\":\"00000000-0000-0000-0000-000000000001\",\"status\":\"active\",\"conferenceLink\":\"https://conference.local/bookings/00000000-0000-0000-0000-000000000040\",\"createdAt\":\"2026-03-23T08:00:00Z\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
+	}
+}
+
+func TestCreateBookingWithoutConferenceLinkFieldWhenUsecaseReturnsNoLink(t *testing.T) {
+	t.Parallel()
+
+	bookingUsecase := &stubBookingUsecase{
+		createBookingResult: model.Booking{
+			ID:        "00000000-0000-0000-0000-000000000040",
+			SlotID:    "00000000-0000-0000-0000-000000000030",
+			UserID:    "00000000-0000-0000-0000-000000000001",
+			Status:    model.BookingStatusActive,
+			CreatedAt: time.Date(2026, time.March, 23, 8, 0, 0, 0, time.UTC),
+		},
+	}
+	bookingHandler := NewBookingHandler(bookingUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	req := httptest.NewRequest(http.MethodPost, "/bookings/create", strings.NewReader(`{"slotId":"00000000-0000-0000-0000-000000000030","createConferenceLink":true}`))
+	req = req.WithContext(authctx.WithSubject(req.Context(), authctx.Subject{
+		UserID: "00000000-0000-0000-0000-000000000001",
+		Role:   string(model.RoleUser),
+	}))
+	rec := httptest.NewRecorder()
+
+	bookingHandler.CreateBooking(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected status %d, got %d", http.StatusCreated, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"booking\":{\"id\":\"00000000-0000-0000-0000-000000000040\",\"slotId\":\"00000000-0000-0000-0000-000000000030\",\"userId\":\"00000000-0000-0000-0000-000000000001\",\"status\":\"active\",\"createdAt\":\"2026-03-23T08:00:00Z\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
+	}
+}
+
 func TestCreateBookingInvalidRequest(t *testing.T) {
 	t.Parallel()
 
@@ -154,6 +249,21 @@ func TestCreateBookingUnknownField(t *testing.T) {
 
 	bookingHandler := NewBookingHandler(&stubBookingUsecase{}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	req := httptest.NewRequest(http.MethodPost, "/bookings/create", strings.NewReader(`{"slotId":"00000000-0000-0000-0000-000000000030","extra":"x"}`))
+	req = req.WithContext(authctx.WithSubject(req.Context(), authctx.Subject{Role: string(model.RoleUser)}))
+	rec := httptest.NewRecorder()
+
+	bookingHandler.CreateBooking(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
+	}
+}
+
+func TestCreateBookingRejectsNullConferenceLinkFlag(t *testing.T) {
+	t.Parallel()
+
+	bookingHandler := NewBookingHandler(&stubBookingUsecase{}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	req := httptest.NewRequest(http.MethodPost, "/bookings/create", strings.NewReader(`{"slotId":"00000000-0000-0000-0000-000000000030","createConferenceLink":null}`))
 	req = req.WithContext(authctx.WithSubject(req.Context(), authctx.Subject{Role: string(model.RoleUser)}))
 	rec := httptest.NewRecorder()
 

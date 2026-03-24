@@ -118,6 +118,42 @@ func (r *UserRepository) GetPasswordUserByEmail(ctx context.Context, email strin
 	return user, nil
 }
 
+func (r *UserRepository) GetUserByID(ctx context.Context, userID string) (model.User, error) {
+	const query = `
+		SELECT id, email, role, password_hash, is_system, created_at
+		FROM users
+		WHERE id = $1
+		LIMIT 1
+	`
+
+	var user model.User
+	var userRole string
+	var passwordHash *string
+
+	err := r.pool.QueryRow(ctx, query, userID).Scan(
+		&user.ID,
+		&user.Email,
+		&userRole,
+		&passwordHash,
+		&user.IsSystem,
+		&user.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.User{}, model.ErrUserNotFound
+		}
+
+		return model.User{}, fmt.Errorf("get user by id: %w", err)
+	}
+
+	user.Role = model.Role(userRole)
+	if passwordHash != nil {
+		user.PasswordHash = *passwordHash
+	}
+
+	return user, nil
+}
+
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"

@@ -143,6 +143,52 @@ func (r *BookingRepository) GetBookingState(ctx context.Context, bookingID strin
 	}, nil
 }
 
+func (r *BookingRepository) SaveConferenceLink(ctx context.Context, bookingID, conferenceLink string) (*model.Booking, bool, error) {
+	const query = `
+		WITH updated AS (
+			UPDATE bookings
+			SET conference_link = $2
+			WHERE id = $1
+				AND conference_link IS NULL
+			RETURNING id, slot_id, user_id, status, conference_link, created_at, cancelled_at
+		)
+		SELECT true, id, slot_id, user_id, status, conference_link, created_at, cancelled_at
+		FROM updated
+		UNION ALL
+		SELECT false, b.id, b.slot_id, b.user_id, b.status, b.conference_link, b.created_at, b.cancelled_at
+		FROM bookings b
+		WHERE b.id = $1
+			AND NOT EXISTS (SELECT 1 FROM updated)
+		LIMIT 1
+	`
+
+	var updated bool
+	var booking model.Booking
+	var status string
+
+	err := r.pool.QueryRow(ctx, query, bookingID, conferenceLink).Scan(
+		&updated,
+		&booking.ID,
+		&booking.SlotID,
+		&booking.UserID,
+		&status,
+		&booking.ConferenceLink,
+		&booking.CreatedAt,
+		&booking.CancelledAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, false, model.ErrBookingNotFound
+		}
+
+		return nil, false, fmt.Errorf("save conference link: %w", err)
+	}
+
+	booking.Status = model.BookingStatus(status)
+
+	return &booking, updated, nil
+}
+
 func (r *BookingRepository) ListBookings(ctx context.Context, page, pageSize int) ([]model.Booking, int, error) {
 	const countQuery = `
 		SELECT COUNT(*)

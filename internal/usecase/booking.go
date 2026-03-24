@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -43,6 +45,14 @@ type UserBookingLister interface {
 	ListUserFutureBookings(ctx context.Context, userID string, now time.Time) ([]model.Booking, error)
 }
 
+type ConferenceLinkCreator interface {
+	CreateConferenceLink(ctx context.Context, bookingID string) (string, error)
+}
+
+type BookingConferenceLinkSaver interface {
+	SaveConferenceLink(ctx context.Context, bookingID, conferenceLink string) (*model.Booking, bool, error)
+}
+
 type BookingUsecase interface {
 	CreateBooking(ctx context.Context, role, userID, slotID string, createConferenceLink bool) (model.Booking, error)
 	ListBookings(ctx context.Context, role string, page, pageSize int) ([]model.Booking, int, error)
@@ -57,7 +67,10 @@ type bookingUsecase struct {
 	bookingStateReader BookingStateReader
 	bookingLister      BookingLister
 	userBookingLister  UserBookingLister
+	linkCreator        ConferenceLinkCreator
+	linkSaver          BookingConferenceLinkSaver
 	clock              clock.Clock
+	logger             *slog.Logger
 }
 
 func NewBookingUsecase(
@@ -67,8 +80,15 @@ func NewBookingUsecase(
 	bookingStateReader BookingStateReader,
 	bookingLister BookingLister,
 	userBookingLister UserBookingLister,
+	linkCreator ConferenceLinkCreator,
+	linkSaver BookingConferenceLinkSaver,
 	clock clock.Clock,
+	logger *slog.Logger,
 ) BookingUsecase {
+	if logger == nil {
+		logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
+	}
+
 	return &bookingUsecase{
 		bookingCreator:     bookingCreator,
 		slotStateReader:    slotStateReader,
@@ -76,7 +96,10 @@ func NewBookingUsecase(
 		bookingStateReader: bookingStateReader,
 		bookingLister:      bookingLister,
 		userBookingLister:  userBookingLister,
+		linkCreator:        linkCreator,
+		linkSaver:          linkSaver,
 		clock:              clock,
+		logger:             logger,
 	}
 }
 
@@ -85,8 +108,6 @@ func (u *bookingUsecase) CreateBooking(
 	role, userID, slotID string,
 	createConferenceLink bool,
 ) (model.Booking, error) {
-	_ = createConferenceLink
-
 	if model.Role(role) != model.RoleUser {
 		return model.Booking{}, ErrForbidden
 	}
@@ -105,7 +126,7 @@ func (u *bookingUsecase) CreateBooking(
 	}
 
 	if createdBooking != nil {
-		return *createdBooking, nil
+		return u.maybeAttachConferenceLink(ctx, *createdBooking, createConferenceLink)
 	}
 
 	slotState, err := u.slotStateReader.GetSlotState(ctx, booking.SlotID)
@@ -131,10 +152,42 @@ func (u *bookingUsecase) CreateBooking(
 	}
 
 	if retriedBooking != nil {
-		return *retriedBooking, nil
+		return u.maybeAttachConferenceLink(ctx, *retriedBooking, createConferenceLink)
 	}
 
 	return model.Booking{}, ErrSlotAlreadyBooked
+}
+
+func (u *bookingUsecase) maybeAttachConferenceLink(
+	ctx context.Context,
+	booking model.Booking,
+	createConferenceLink bool,
+) (model.Booking, error) {
+	if !createConferenceLink || u.linkCreator == nil || u.linkSaver == nil {
+		return booking, nil
+	}
+
+	conferenceLink, err := u.linkCreator.CreateConferenceLink(ctx, booking.ID)
+	if err != nil {
+		u.logger.Error("create conference link failed", slog.Any("error", err), slog.String("booking_id", booking.ID))
+		return booking, nil
+	}
+
+	updatedBooking, updated, err := u.linkSaver.SaveConferenceLink(ctx, booking.ID, conferenceLink)
+	if err != nil {
+		u.logger.Error("save conference link failed", slog.Any("error", err), slog.String("booking_id", booking.ID))
+		return booking, nil
+	}
+
+	if updatedBooking == nil {
+		return booking, nil
+	}
+
+	if !updated {
+		return *updatedBooking, nil
+	}
+
+	return *updatedBooking, nil
 }
 
 func (u *bookingUsecase) ListBookings(ctx context.Context, role string, page, pageSize int) ([]model.Booking, int, error) {

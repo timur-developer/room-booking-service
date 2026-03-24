@@ -15,6 +15,7 @@ var (
 	ErrInvalidRole        = errors.New("invalid role")
 	ErrSystemUserNotFound = errors.New("system user not found")
 	ErrInvalidCredentials = errors.New("invalid credentials")
+	ErrInvalidSubject     = errors.New("invalid subject")
 )
 
 type SystemUserReader interface {
@@ -27,6 +28,10 @@ type UserCreator interface {
 
 type PasswordUserReader interface {
 	GetPasswordUserByEmail(ctx context.Context, email string) (model.User, error)
+}
+
+type UserByIDReader interface {
+	GetUserByID(ctx context.Context, userID string) (model.User, error)
 }
 
 type PasswordService interface {
@@ -42,12 +47,14 @@ type AuthUsecase interface {
 	DummyLogin(ctx context.Context, role string) (string, error)
 	Register(ctx context.Context, email, password, role string) (model.User, error)
 	Login(ctx context.Context, email, password string) (string, error)
+	ValidateSubject(ctx context.Context, userID, role string) error
 }
 
 type authUsecase struct {
 	systemUserReader   SystemUserReader
 	userCreator        UserCreator
 	passwordUserReader PasswordUserReader
+	userByIDReader     UserByIDReader
 	passwordService    PasswordService
 	tokenIssuer        TokenIssuer
 }
@@ -56,6 +63,7 @@ func NewAuthUsecase(
 	systemUserReader SystemUserReader,
 	userCreator UserCreator,
 	passwordUserReader PasswordUserReader,
+	userByIDReader UserByIDReader,
 	passwordService PasswordService,
 	tokenIssuer TokenIssuer,
 ) AuthUsecase {
@@ -63,6 +71,7 @@ func NewAuthUsecase(
 		systemUserReader:   systemUserReader,
 		userCreator:        userCreator,
 		passwordUserReader: passwordUserReader,
+		userByIDReader:     userByIDReader,
 		passwordService:    passwordService,
 		tokenIssuer:        tokenIssuer,
 	}
@@ -151,6 +160,28 @@ func (u *authUsecase) Login(ctx context.Context, email, password string) (string
 	}
 
 	return token, nil
+}
+
+func (u *authUsecase) ValidateSubject(ctx context.Context, userID, role string) error {
+	parsedRole, ok := model.ParseRole(role)
+	if !ok {
+		return ErrInvalidSubject
+	}
+
+	user, err := u.userByIDReader.GetUserByID(ctx, strings.TrimSpace(userID))
+	if err != nil {
+		if errors.Is(err, model.ErrUserNotFound) {
+			return ErrInvalidSubject
+		}
+
+		return fmt.Errorf("get user by id: %w", err)
+	}
+
+	if user.Role != parsedRole {
+		return ErrInvalidSubject
+	}
+
+	return nil
 }
 
 func normalizeEmail(email string) string {
