@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -67,7 +68,11 @@ type subjectValidator interface {
 	ValidateSubject(ctx context.Context, userID, role string) error
 }
 
-func Authenticator(parser tokenParser, validator subjectValidator) func(http.Handler) http.Handler {
+func Authenticator(logger *slog.Logger, parser tokenParser, validator subjectValidator) func(http.Handler) http.Handler {
+	if logger == nil {
+		logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
+	}
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			header := strings.TrimSpace(r.Header.Get("Authorization"))
@@ -89,7 +94,8 @@ func Authenticator(parser tokenParser, validator subjectValidator) func(http.Han
 					return
 				}
 
-				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+				logger.Error("parse token failed", slog.Any("error", err))
+				writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error")
 				return
 			}
 
@@ -99,7 +105,8 @@ func Authenticator(parser tokenParser, validator subjectValidator) func(http.Han
 					return
 				}
 
-				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+				logger.Error("validate subject failed", slog.Any("error", err), slog.String("user_id", claims.UserID), slog.String("role", claims.Role))
+				writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error")
 				return
 			}
 

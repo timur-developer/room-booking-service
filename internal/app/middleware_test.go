@@ -48,7 +48,7 @@ func (s *stubSubjectValidator) ValidateSubject(_ context.Context, userID, role s
 func TestAuthenticatorMissingAuthorization(t *testing.T) {
 	t.Parallel()
 
-	handler := Authenticator(stubTokenParser{}, &stubSubjectValidator{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	handler := Authenticator(nil, stubTokenParser{}, &stubSubjectValidator{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("next handler should not be called")
 	}))
 
@@ -69,7 +69,7 @@ func TestAuthenticatorMissingAuthorization(t *testing.T) {
 func TestAuthenticatorInvalidAuthorizationFormat(t *testing.T) {
 	t.Parallel()
 
-	handler := Authenticator(stubTokenParser{}, &stubSubjectValidator{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	handler := Authenticator(nil, stubTokenParser{}, &stubSubjectValidator{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("next handler should not be called")
 	}))
 
@@ -87,7 +87,7 @@ func TestAuthenticatorInvalidAuthorizationFormat(t *testing.T) {
 func TestAuthenticatorInvalidToken(t *testing.T) {
 	t.Parallel()
 
-	handler := Authenticator(stubTokenParser{err: platformjwt.ErrInvalidToken}, &stubSubjectValidator{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	handler := Authenticator(nil, stubTokenParser{err: platformjwt.ErrInvalidToken}, &stubSubjectValidator{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("next handler should not be called")
 	}))
 
@@ -106,7 +106,7 @@ func TestAuthenticatorSuccess(t *testing.T) {
 	t.Parallel()
 
 	validator := &stubSubjectValidator{}
-	handler := Authenticator(stubTokenParser{
+	handler := Authenticator(nil, stubTokenParser{
 		claims: platformjwt.Claims{
 			UserID: "user-id",
 			Role:   "admin",
@@ -142,7 +142,7 @@ func TestAuthenticatorSuccess(t *testing.T) {
 func TestAuthenticatorInvalidSubject(t *testing.T) {
 	t.Parallel()
 
-	handler := Authenticator(stubTokenParser{
+	handler := Authenticator(nil, stubTokenParser{
 		claims: platformjwt.Claims{
 			UserID: "user-id",
 			Role:   "admin",
@@ -162,12 +162,61 @@ func TestAuthenticatorInvalidSubject(t *testing.T) {
 	}
 }
 
+func TestAuthenticatorParserInfrastructureError(t *testing.T) {
+	t.Parallel()
+
+	handler := Authenticator(nil, stubTokenParser{err: errors.New("parser failed")}, &stubSubjectValidator{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("next handler should not be called")
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/rooms/list", nil)
+	req.Header.Set("Authorization", "Bearer token")
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"internal server error\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
+	}
+}
+
+func TestAuthenticatorValidatorInfrastructureError(t *testing.T) {
+	t.Parallel()
+
+	handler := Authenticator(nil, stubTokenParser{
+		claims: platformjwt.Claims{
+			UserID: "user-id",
+			Role:   "admin",
+		},
+	}, &stubSubjectValidator{err: errors.New("validator failed")})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("next handler should not be called")
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/rooms/list", nil)
+	req.Header.Set("Authorization", "Bearer token")
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"internal server error\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
+	}
+}
+
 func TestNewRouterWithAuthMiddlewareStillServesInfo(t *testing.T) {
 	t.Parallel()
 
 	router := NewRouter(
 		slog.New(slog.NewJSONHandler(io.Discard, nil)),
-		Authenticator(stubTokenParser{err: errors.New("should not be called")}, &stubSubjectValidator{}),
+		Authenticator(nil, stubTokenParser{err: errors.New("should not be called")}, &stubSubjectValidator{}),
 		handler.Info(slog.New(slog.NewJSONHandler(io.Discard, nil))),
 		func(r chi.Router) {
 			r.Method(http.MethodPost, "/dummyLogin", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

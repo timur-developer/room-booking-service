@@ -73,10 +73,9 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	request.Email = strings.TrimSpace(request.Email)
-	request.Password = strings.TrimSpace(request.Password)
 	request.Role = strings.TrimSpace(request.Role)
 
-	if request.Email == "" || request.Password == "" || !isValidEmail(request.Email) {
+	if request.Email == "" || strings.TrimSpace(request.Password) == "" || !isValidEmail(request.Email) {
 		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
@@ -113,9 +112,8 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	request.Email = strings.TrimSpace(request.Email)
-	request.Password = strings.TrimSpace(request.Password)
 
-	if request.Email == "" || request.Password == "" || !isValidEmail(request.Email) {
+	if request.Email == "" || strings.TrimSpace(request.Password) == "" || !isValidEmail(request.Email) {
 		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}

@@ -89,7 +89,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	authHandler := handler.NewAuthHandler(authUsecase, logger)
 	roomHandler := handler.NewRoomHandler(roomUsecase, logger)
 	bookingHandler := handler.NewBookingHandler(bookingUsecase, logger)
-	router := NewRouter(logger, Authenticator(jwtService, authUsecase), infoHandler, authHandler.RegisterPublic, func(r chi.Router) {
+	router := NewRouter(logger, Authenticator(logger, jwtService, authUsecase), infoHandler, authHandler.RegisterPublic, func(r chi.Router) {
 		roomHandler.RegisterProtected(r)
 		bookingHandler.RegisterProtected(r)
 	})

@@ -71,6 +71,10 @@ func (s *stubAuthUsecase) Login(_ context.Context, email, password string) (stri
 	return s.loginToken, nil
 }
 
+func (s *stubAuthUsecase) ValidateSubject(_ context.Context, userID, role string) error {
+	return nil
+}
+
 func TestRegisterSuccess(t *testing.T) {
 	t.Parallel()
 
@@ -103,6 +107,33 @@ func TestRegisterSuccess(t *testing.T) {
 
 	if got := rec.Body.String(); got != "{\"user\":{\"id\":\"00000000-0000-0000-0000-000000000010\",\"email\":\"user@example.com\",\"role\":\"user\",\"createdAt\":\"2026-03-23T10:00:00Z\"}}\n" {
 		t.Fatalf("unexpected body: %q", got)
+	}
+}
+
+func TestRegisterPassesPasswordExactlyAsProvided(t *testing.T) {
+	t.Parallel()
+
+	authUsecase := &stubAuthUsecase{
+		registerUser: model.User{
+			ID:        "00000000-0000-0000-0000-000000000010",
+			Email:     "user@example.com",
+			Role:      model.RoleUser,
+			CreatedAt: time.Date(2026, time.March, 23, 10, 0, 0, 0, time.UTC),
+		},
+	}
+	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+
+	req := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(`{"email":"user@example.com","password":" pass ","role":"user"}`))
+	rec := httptest.NewRecorder()
+
+	authHandler.Register(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected status %d, got %d", http.StatusCreated, rec.Code)
+	}
+
+	if authUsecase.registerPassword != " pass " {
+		t.Fatalf("unexpected password passed to usecase: %q", authUsecase.registerPassword)
 	}
 }
 
@@ -186,6 +217,26 @@ func TestRegisterUnknownField(t *testing.T) {
 	}
 }
 
+func TestRegisterWhitespaceOnlyPassword(t *testing.T) {
+	t.Parallel()
+
+	authUsecase := &stubAuthUsecase{}
+	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+
+	req := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(`{"email":"user@example.com","password":"   ","role":"user"}`))
+	rec := httptest.NewRecorder()
+
+	authHandler.Register(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
+	}
+
+	if authUsecase.registerCalls != 0 {
+		t.Fatalf("usecase should not be called, got %d calls", authUsecase.registerCalls)
+	}
+}
+
 func TestLoginSuccess(t *testing.T) {
 	t.Parallel()
 
@@ -203,6 +254,26 @@ func TestLoginSuccess(t *testing.T) {
 
 	if got := rec.Body.String(); got != "{\"token\":\"test-token\"}\n" {
 		t.Fatalf("unexpected body: %q", got)
+	}
+}
+
+func TestLoginPassesPasswordExactlyAsProvided(t *testing.T) {
+	t.Parallel()
+
+	authUsecase := &stubAuthUsecase{loginToken: "test-token"}
+	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(`{"email":"user@example.com","password":" pass "}`))
+	rec := httptest.NewRecorder()
+
+	authHandler.Login(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, rec.Code)
+	}
+
+	if authUsecase.loginPassword != " pass " {
+		t.Fatalf("unexpected password passed to usecase: %q", authUsecase.loginPassword)
 	}
 }
 
@@ -233,6 +304,26 @@ func TestLoginInvalidPayload(t *testing.T) {
 	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 
 	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(`{"email":"bad","password":"secret123"}`))
+	rec := httptest.NewRecorder()
+
+	authHandler.Login(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
+	}
+
+	if authUsecase.loginCalls != 0 {
+		t.Fatalf("usecase should not be called, got %d calls", authUsecase.loginCalls)
+	}
+}
+
+func TestLoginWhitespaceOnlyPassword(t *testing.T) {
+	t.Parallel()
+
+	authUsecase := &stubAuthUsecase{}
+	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(`{"email":"user@example.com","password":"   "}`))
 	rec := httptest.NewRecorder()
 
 	authHandler.Login(rec, req)
