@@ -237,6 +237,26 @@ func TestRegisterWhitespaceOnlyPassword(t *testing.T) {
 	}
 }
 
+func TestRegisterTrailingGarbage(t *testing.T) {
+	t.Parallel()
+
+	authUsecase := &stubAuthUsecase{}
+	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+
+	req := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(`{"email":"user@example.com","password":"secret123","role":"user"}{"email":"other@example.com","password":"secret123","role":"user"}`))
+	rec := httptest.NewRecorder()
+
+	authHandler.Register(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
+	}
+
+	if authUsecase.registerCalls != 0 {
+		t.Fatalf("usecase should not be called, got %d calls", authUsecase.registerCalls)
+	}
+}
+
 func TestLoginSuccess(t *testing.T) {
 	t.Parallel()
 
@@ -357,6 +377,26 @@ func TestLoginInvalidEmailDomainWithoutDot(t *testing.T) {
 	}
 }
 
+func TestLoginUnknownField(t *testing.T) {
+	t.Parallel()
+
+	authUsecase := &stubAuthUsecase{}
+	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(`{"email":"user@example.com","password":"secret123","extra":"x"}`))
+	rec := httptest.NewRecorder()
+
+	authHandler.Login(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
+	}
+
+	if authUsecase.loginCalls != 0 {
+		t.Fatalf("usecase should not be called, got %d calls", authUsecase.loginCalls)
+	}
+}
+
 func TestLoginInternalError(t *testing.T) {
 	t.Parallel()
 
@@ -370,6 +410,10 @@ func TestLoginInternalError(t *testing.T) {
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"internal server error\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
 	}
 }
 
@@ -410,5 +454,45 @@ func TestDummyLoginInvalidRole(t *testing.T) {
 
 	if authUsecase.dummyLoginCalls != 0 {
 		t.Fatalf("usecase should not be called, got %d calls", authUsecase.dummyLoginCalls)
+	}
+}
+
+func TestDummyLoginUnknownField(t *testing.T) {
+	t.Parallel()
+
+	authUsecase := &stubAuthUsecase{}
+	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+
+	req := httptest.NewRequest(http.MethodPost, "/dummyLogin", strings.NewReader(`{"role":"admin","extra":"x"}`))
+	rec := httptest.NewRecorder()
+
+	authHandler.DummyLogin(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
+	}
+
+	if authUsecase.dummyLoginCalls != 0 {
+		t.Fatalf("usecase should not be called, got %d calls", authUsecase.dummyLoginCalls)
+	}
+}
+
+func TestDummyLoginInternalError(t *testing.T) {
+	t.Parallel()
+
+	authUsecase := &stubAuthUsecase{dummyLoginErr: errors.New("boom")}
+	authHandler := NewAuthHandler(authUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+
+	req := httptest.NewRequest(http.MethodPost, "/dummyLogin", strings.NewReader(`{"role":"admin"}`))
+	rec := httptest.NewRecorder()
+
+	authHandler.DummyLogin(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"internal server error\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
 	}
 }

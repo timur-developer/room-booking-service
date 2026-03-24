@@ -164,6 +164,10 @@ func TestCreateScheduleNotFound(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected status %d, got %d", http.StatusNotFound, rec.Code)
 	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"ROOM_NOT_FOUND\",\"message\":\"room not found\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
+	}
 }
 
 func TestCreateScheduleConflict(t *testing.T) {
@@ -184,5 +188,9 @@ func TestCreateScheduleConflict(t *testing.T) {
 
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("expected status %d, got %d", http.StatusConflict, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"SCHEDULE_EXISTS\",\"message\":\"schedule for this room already exists and cannot be changed\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
 	}
 }

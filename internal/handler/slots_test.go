@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -129,6 +130,10 @@ func TestListAvailableSlotsNotFound(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected status %d, got %d", http.StatusNotFound, rec.Code)
 	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"ROOM_NOT_FOUND\",\"message\":\"room not found\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
+	}
 }
 
 func TestListAvailableSlotsEmptyResponse(t *testing.T) {
@@ -147,6 +152,26 @@ func TestListAvailableSlotsEmptyResponse(t *testing.T) {
 	}
 
 	if got := rec.Body.String(); got != "{\"slots\":[]}\n" {
+		t.Fatalf("unexpected body: %q", got)
+	}
+}
+
+func TestListAvailableSlotsInternalError(t *testing.T) {
+	t.Parallel()
+
+	roomHandler := NewRoomHandler(&stubRoomUsecase{listSlotsErr: errors.New("boom")}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	req := httptest.NewRequest(http.MethodGet, "/rooms/00000000-0000-0000-0000-000000000010/slots/list?date=2026-03-23", nil)
+	req = withRoomIDParam(req, "00000000-0000-0000-0000-000000000010")
+	req = req.WithContext(authctx.WithSubject(req.Context(), authctx.Subject{Role: string(model.RoleUser)}))
+	rec := httptest.NewRecorder()
+
+	roomHandler.ListAvailableSlots(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"internal server error\"}}\n" {
 		t.Fatalf("unexpected body: %q", got)
 	}
 }

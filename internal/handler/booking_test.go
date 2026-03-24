@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -336,6 +337,25 @@ func TestCreateBookingMapsUsecaseErrors(t *testing.T) {
 	}
 }
 
+func TestCreateBookingInternalError(t *testing.T) {
+	t.Parallel()
+
+	bookingHandler := NewBookingHandler(&stubBookingUsecase{createBookingErr: errors.New("boom")}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	req := httptest.NewRequest(http.MethodPost, "/bookings/create", strings.NewReader(`{"slotId":"00000000-0000-0000-0000-000000000030"}`))
+	req = req.WithContext(authctx.WithSubject(req.Context(), authctx.Subject{Role: string(model.RoleUser)}))
+	rec := httptest.NewRecorder()
+
+	bookingHandler.CreateBooking(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"internal server error\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
+	}
+}
+
 func TestListBookingsSuccess(t *testing.T) {
 	t.Parallel()
 
@@ -401,6 +421,57 @@ func TestListBookingsInvalidPageSizeTooLarge(t *testing.T) {
 	}
 }
 
+func TestListBookingsUsesDefaultPagination(t *testing.T) {
+	t.Parallel()
+
+	bookingUsecase := &stubBookingUsecase{}
+	bookingHandler := NewBookingHandler(bookingUsecase, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	req := httptest.NewRequest(http.MethodGet, "/bookings/list", nil)
+	req = req.WithContext(authctx.WithSubject(req.Context(), authctx.Subject{Role: string(model.RoleAdmin)}))
+	rec := httptest.NewRecorder()
+
+	bookingHandler.ListBookings(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, rec.Code)
+	}
+
+	if bookingUsecase.listBookingsPage != 1 || bookingUsecase.listBookingsPageSize != 20 {
+		t.Fatalf("unexpected pagination input: page=%d pageSize=%d", bookingUsecase.listBookingsPage, bookingUsecase.listBookingsPageSize)
+	}
+}
+
+func TestListBookingsInvalidNonIntegerPagination(t *testing.T) {
+	t.Parallel()
+
+	testCases := []string{
+		"/bookings/list?page=abc",
+		"/bookings/list?pageSize=abc",
+	}
+
+	for _, url := range testCases {
+		url := url
+		t.Run(url, func(t *testing.T) {
+			t.Parallel()
+
+			bookingHandler := NewBookingHandler(&stubBookingUsecase{}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+			req := httptest.NewRequest(http.MethodGet, url, nil)
+			req = req.WithContext(authctx.WithSubject(req.Context(), authctx.Subject{Role: string(model.RoleAdmin)}))
+			rec := httptest.NewRecorder()
+
+			bookingHandler.ListBookings(rec, req)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("expected status %d, got %d", http.StatusBadRequest, rec.Code)
+			}
+
+			if got := rec.Body.String(); got != "{\"error\":{\"code\":\"INVALID_REQUEST\",\"message\":\"invalid request\"}}\n" {
+				t.Fatalf("unexpected body: %q", got)
+			}
+		})
+	}
+}
+
 func TestListBookingsUnauthorizedWithoutSubject(t *testing.T) {
 	t.Parallel()
 
@@ -412,6 +483,44 @@ func TestListBookingsUnauthorizedWithoutSubject(t *testing.T) {
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected status %d, got %d", http.StatusUnauthorized, rec.Code)
+	}
+}
+
+func TestListBookingsForbiddenForUser(t *testing.T) {
+	t.Parallel()
+
+	bookingHandler := NewBookingHandler(&stubBookingUsecase{listBookingsErr: usecase.ErrForbidden}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	req := httptest.NewRequest(http.MethodGet, "/bookings/list", nil)
+	req = req.WithContext(authctx.WithSubject(req.Context(), authctx.Subject{Role: string(model.RoleUser)}))
+	rec := httptest.NewRecorder()
+
+	bookingHandler.ListBookings(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected status %d, got %d", http.StatusForbidden, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"FORBIDDEN\",\"message\":\"forbidden\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
+	}
+}
+
+func TestListBookingsInternalError(t *testing.T) {
+	t.Parallel()
+
+	bookingHandler := NewBookingHandler(&stubBookingUsecase{listBookingsErr: errors.New("boom")}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	req := httptest.NewRequest(http.MethodGet, "/bookings/list", nil)
+	req = req.WithContext(authctx.WithSubject(req.Context(), authctx.Subject{Role: string(model.RoleAdmin)}))
+	rec := httptest.NewRecorder()
+
+	bookingHandler.ListBookings(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"internal server error\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
 	}
 }
 
@@ -477,6 +586,28 @@ func TestListMyBookingsUnauthorizedWithoutSubject(t *testing.T) {
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected status %d, got %d", http.StatusUnauthorized, rec.Code)
+	}
+}
+
+func TestListMyBookingsInternalError(t *testing.T) {
+	t.Parallel()
+
+	bookingHandler := NewBookingHandler(&stubBookingUsecase{listMyBookingsErr: errors.New("boom")}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	req := httptest.NewRequest(http.MethodGet, "/bookings/my", nil)
+	req = req.WithContext(authctx.WithSubject(req.Context(), authctx.Subject{
+		UserID: "00000000-0000-0000-0000-000000000001",
+		Role:   string(model.RoleUser),
+	}))
+	rec := httptest.NewRecorder()
+
+	bookingHandler.ListMyBookings(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"internal server error\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
 	}
 }
 
@@ -600,5 +731,28 @@ func TestCancelBookingUnauthorizedWithoutSubject(t *testing.T) {
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected status %d, got %d", http.StatusUnauthorized, rec.Code)
+	}
+}
+
+func TestCancelBookingInternalError(t *testing.T) {
+	t.Parallel()
+
+	bookingHandler := NewBookingHandler(&stubBookingUsecase{cancelBookingErr: errors.New("boom")}, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	req := httptest.NewRequest(http.MethodPost, "/bookings/00000000-0000-0000-0000-000000000040/cancel", nil)
+	req = withBookingIDParam(req, "00000000-0000-0000-0000-000000000040")
+	req = req.WithContext(authctx.WithSubject(req.Context(), authctx.Subject{
+		UserID: "00000000-0000-0000-0000-000000000001",
+		Role:   string(model.RoleUser),
+	}))
+	rec := httptest.NewRecorder()
+
+	bookingHandler.CancelBooking(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status %d, got %d", http.StatusInternalServerError, rec.Code)
+	}
+
+	if got := rec.Body.String(); got != "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"internal server error\"}}\n" {
+		t.Fatalf("unexpected body: %q", got)
 	}
 }
