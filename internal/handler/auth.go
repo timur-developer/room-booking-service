@@ -94,7 +94,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		h.logger.Error("register failed", slog.Any("error", err), slog.String("email", request.Email), slog.String("role", request.Role))
+		h.logger.Error("register failed", slog.Any("error", err), slog.String("role", request.Role))
 		_ = httpx.WriteError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
 		return
 	}
@@ -126,7 +126,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		h.logger.Error("login failed", slog.Any("error", err), slog.String("email", request.Email))
+		h.logger.Error("login failed", slog.Any("error", err))
 		_ = httpx.WriteError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
 		return
 	}
