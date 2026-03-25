@@ -1,0 +1,39 @@
+﻿execution: local
+script: .\loadtest\hot_slots.js
+output: -
+
+scenarios: (100.00%) 1 scenario, 100 max VUs, 3m30s max duration (incl. graceful stop):
+  * hot_path: Up to 100 looping VUs for 3m0s over 4 stages (gracefulRampDown: 30s, gracefulStop: 30s)
+
+THRESHOLDS
+
+http_req_duration
+  OK 'p(95)<200' p(95)=3.33ms
+
+http_req_failed
+  OK 'rate<0.01' rate=0.00%
+
+TOTAL RESULTS
+
+checks_total.......: 16890   93.542786/s
+checks_succeeded...: 100.00% 16890 out of 16890
+checks_failed......: 0.00%   0 out of 16890
+
+OK status is 200
+OK response has slots field
+
+HTTP
+http_req_duration..............: avg=2.33ms min=504.29us med=2.33ms max=13.28ms p(90)=3.11ms p(95)=3.33ms
+  { expected_response:true }...: avg=2.33ms min=504.29us med=2.33ms max=13.28ms p(90)=3.11ms p(95)=3.33ms
+http_req_failed................: 0.00%  0 out of 8445
+http_reqs......................: 8445   46.771393/s
+
+EXECUTION
+iteration_duration.............: avg=1s     min=1s med=1s max=1.01s p(90)=1s p(95)=1s
+iterations.....................: 8445   46.771393/s
+vus............................: 2      min=2 max=99
+vus_max........................: 100    min=100 max=100
+
+NETWORK
+data_received..................: 25 MB  136 kB/s
+data_sent......................: 3.2 MB 18 kB/s
