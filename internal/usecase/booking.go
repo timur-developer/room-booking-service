@@ -173,7 +173,7 @@ func (u *bookingUsecase) maybeAttachConferenceLink(
 		return booking, nil
 	}
 
-	updatedBooking, updated, err := u.linkSaver.SaveConferenceLink(ctx, booking.ID, conferenceLink)
+	updatedBooking, _, err := u.linkSaver.SaveConferenceLink(ctx, booking.ID, conferenceLink)
 	if err != nil {
 		u.logger.Error("save conference link failed", slog.Any("error", err), slog.String("booking_id", booking.ID))
 		return booking, nil
@@ -181,10 +181,6 @@ func (u *bookingUsecase) maybeAttachConferenceLink(
 
 	if updatedBooking == nil {
 		return booking, nil
-	}
-
-	if !updated {
-		return *updatedBooking, nil
 	}
 
 	return *updatedBooking, nil
