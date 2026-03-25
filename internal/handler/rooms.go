@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"test-backend-1-timur-developer/internal/authctx"
 	"test-backend-1-timur-developer/internal/httpx"
@@ -105,7 +106,7 @@ func (h *RoomHandler) ListRooms(w http.ResponseWriter, r *http.Request) {
 }
 
 func mapRoom(room model.Room) roomResponse {
-	createdAt := room.CreatedAt.UTC().Format("2006-01-02T15:04:05Z")
+	createdAt := room.CreatedAt.UTC().Format(time.RFC3339)
 
 	return roomResponse{
 		ID:          room.ID,
