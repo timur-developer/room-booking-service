@@ -1,3 +1,14 @@
+// Package main API сервиса бронирования переговорок.
+//
+// @title API сервиса бронирования переговорок
+// @version 1.0.0
+// @description Сервис бронирования переговорок. Все даты и время хранятся и возвращаются в UTC.
+// @description /swagger/* — технический публичный endpoint для сгенерированной Swagger UI.
+// @description /_info задокументирован как GET согласно ТЗ, но работает с любыми HTTP-методами.
+// @securityDefinitions.apikey BearerAuth
+// @in header
+// @name Authorization
+// @description Используйте схему BearerAuth со значением вида: Bearer <token>
 package main
 
 import (
@@ -9,6 +20,8 @@ import (
 
 	"test-backend-1-timur-developer/internal/app"
 	"test-backend-1-timur-developer/internal/config"
+
+	_ "test-backend-1-timur-developer/docs"
 )
 
 func main() {

@@ -40,6 +40,24 @@ type createScheduleResponse struct {
 	Schedule scheduleResponse `json:"schedule"`
 }
 
+// CreateSchedule godoc
+//
+// @Summary Создать расписание переговорки
+// @Description Создаёт неизменяемое расписание для переговорки. Поле schedule.id в исходном api.yaml указано, но никак не используется, поэтому оно опциональное и игнорируется при обработке запроса.
+// @Tags Schedules
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param roomId path string true "Идентификатор переговорки" format(uuid)
+// @Param request body SwaggerCreateScheduleRequest true "Тело запроса создания расписания"
+// @Success 201 {object} SwaggerCreateScheduleResponse
+// @Failure 400 {object} SwaggerErrorResponse
+// @Failure 401 {object} SwaggerErrorResponse
+// @Failure 403 {object} SwaggerErrorResponse
+// @Failure 404 {object} SwaggerErrorResponse
+// @Failure 409 {object} SwaggerErrorResponse
+// @Failure 500 {object} SwaggerInternalErrorResponse
+// @Router /rooms/{roomId}/schedule/create [post]
 func (h *RoomHandler) CreateSchedule(w http.ResponseWriter, r *http.Request) {
 	subject, ok := authctx.SubjectFromContext(r.Context())
 	if !ok {

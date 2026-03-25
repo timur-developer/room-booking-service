@@ -3,8 +3,9 @@ POSTGRES_SERVICE ?= postgres
 POSTGRES_USER ?= postgres
 POSTGRES_DB ?= room_booking
 GOLANGCI_LINT ?= golangci-lint
+SWAG_VERSION ?= v1.16.4
 
-.PHONY: up down reset seed lint lint-integration
+.PHONY: up down reset seed lint lint-integration swagger
 up:
 	$(DOCKER_COMPOSE) up --build -d
 
@@ -22,3 +23,6 @@ lint:
 
 lint-integration:
 	$(GOLANGCI_LINT) run --build-tags=integration ./...
+
+swagger:
+	go run github.com/swaggo/swag/cmd/swag@$(SWAG_VERSION) init -g main.go -d cmd/service,internal/handler -o docs

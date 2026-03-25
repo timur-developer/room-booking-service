@@ -93,6 +93,23 @@ func (h *BookingHandler) RegisterProtected(r chi.Router) {
 	r.Method(http.MethodPost, "/bookings/{bookingId}/cancel", http.HandlerFunc(h.CancelBooking))
 }
 
+// CreateBooking godoc
+//
+// @Summary Создать бронь
+// @Description Создаёт бронь на слот. Доступно только для роли user. Conference link опционально и не влияет на успешный коммит брони.
+// @Tags Bookings
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body SwaggerCreateBookingRequest true "Тело запроса создания брони"
+// @Success 201 {object} SwaggerCreateBookingResponse
+// @Failure 400 {object} SwaggerErrorResponse
+// @Failure 401 {object} SwaggerErrorResponse
+// @Failure 403 {object} SwaggerErrorResponse
+// @Failure 404 {object} SwaggerErrorResponse
+// @Failure 409 {object} SwaggerErrorResponse
+// @Failure 500 {object} SwaggerInternalErrorResponse
+// @Router /bookings/create [post]
 func (h *BookingHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 	subject, ok := authctx.SubjectFromContext(r.Context())
 	if !ok {
@@ -154,6 +171,21 @@ func (h *BookingHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListBookings godoc
+//
+// @Summary Список всех броней
+// @Description Возвращает список всех броней с пагинацией. Доступно только для роли admin.
+// @Tags Bookings
+// @Produce json
+// @Security BearerAuth
+// @Param page query int false "Номер страницы" minimum(1) default(1)
+// @Param pageSize query int false "Размер страницы" minimum(1) maximum(100) default(20)
+// @Success 200 {object} SwaggerListBookingsResponse
+// @Failure 400 {object} SwaggerErrorResponse
+// @Failure 401 {object} SwaggerErrorResponse
+// @Failure 403 {object} SwaggerErrorResponse
+// @Failure 500 {object} SwaggerInternalErrorResponse
+// @Router /bookings/list [get]
 func (h *BookingHandler) ListBookings(w http.ResponseWriter, r *http.Request) {
 	subject, ok := authctx.SubjectFromContext(r.Context())
 	if !ok {
@@ -196,6 +228,18 @@ func (h *BookingHandler) ListBookings(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListMyBookings godoc
+//
+// @Summary Список моих броней
+// @Description Возвращает только брони текущего пользователя на будущие слоты. Доступно только для роли user.
+// @Tags Bookings
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} SwaggerListMyBookingsResponse
+// @Failure 401 {object} SwaggerErrorResponse
+// @Failure 403 {object} SwaggerErrorResponse
+// @Failure 500 {object} SwaggerInternalErrorResponse
+// @Router /bookings/my [get]
 func (h *BookingHandler) ListMyBookings(w http.ResponseWriter, r *http.Request) {
 	subject, ok := authctx.SubjectFromContext(r.Context())
 	if !ok {
@@ -225,6 +269,20 @@ func (h *BookingHandler) ListMyBookings(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+// CancelBooking godoc
+//
+// @Summary Отменить бронь
+// @Description Отменяет бронь текущего пользователя. Операция идемпотентна для уже отменённых собственных броней.
+// @Tags Bookings
+// @Produce json
+// @Security BearerAuth
+// @Param bookingId path string true "Идентификатор брони" format(uuid)
+// @Success 200 {object} SwaggerCancelBookingResponse
+// @Failure 401 {object} SwaggerErrorResponse
+// @Failure 403 {object} SwaggerErrorResponse
+// @Failure 404 {object} SwaggerErrorResponse
+// @Failure 500 {object} SwaggerInternalErrorResponse
+// @Router /bookings/{bookingId}/cancel [post]
 func (h *BookingHandler) CancelBooking(w http.ResponseWriter, r *http.Request) {
 	subject, ok := authctx.SubjectFromContext(r.Context())
 	if !ok {

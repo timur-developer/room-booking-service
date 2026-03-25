@@ -37,6 +37,21 @@ type listRoomsResponse struct {
 	Rooms []roomResponse `json:"rooms"`
 }
 
+// CreateRoom godoc
+//
+// @Summary Создать переговорку
+// @Description Создаёт переговорку. Доступно только для роли admin.
+// @Tags Rooms
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body SwaggerCreateRoomRequest true "Тело запроса создания переговорки"
+// @Success 201 {object} SwaggerCreateRoomResponse
+// @Failure 400 {object} SwaggerErrorResponse
+// @Failure 401 {object} SwaggerErrorResponse
+// @Failure 403 {object} SwaggerErrorResponse
+// @Failure 500 {object} SwaggerInternalErrorResponse
+// @Router /rooms/create [post]
 func (h *RoomHandler) CreateRoom(w http.ResponseWriter, r *http.Request) {
 	subject, ok := authctx.SubjectFromContext(r.Context())
 	if !ok {
@@ -81,6 +96,17 @@ func (h *RoomHandler) CreateRoom(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListRooms godoc
+//
+// @Summary Список переговорок
+// @Description Возвращает список переговорок для ролей admin и user.
+// @Tags Rooms
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} SwaggerListRoomsResponse
+// @Failure 401 {object} SwaggerErrorResponse
+// @Failure 500 {object} SwaggerInternalErrorResponse
+// @Router /rooms/list [get]
 func (h *RoomHandler) ListRooms(w http.ResponseWriter, r *http.Request) {
 	subject, ok := authctx.SubjectFromContext(r.Context())
 	if !ok {

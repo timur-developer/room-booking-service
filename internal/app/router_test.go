@@ -178,6 +178,9 @@ func TestNewRouterPublicRoutesBypassAuthMiddleware(t *testing.T) {
 			r.Method(http.MethodPost, "/dummyLogin", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusOK)
 			}))
+			r.Method(http.MethodGet, "/swagger/*", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}))
 		},
 		func(r chi.Router) {
 			r.Method(http.MethodPost, "/rooms/create", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -204,6 +207,10 @@ func TestNewRouterPublicRoutesBypassAuthMiddleware(t *testing.T) {
 	loginReq := httptest.NewRequest(http.MethodPost, "/login", nil)
 	loginRec := httptest.NewRecorder()
 	router.ServeHTTP(loginRec, loginReq)
+
+	swaggerReq := httptest.NewRequest(http.MethodGet, "/swagger/index.html", nil)
+	swaggerRec := httptest.NewRecorder()
+	router.ServeHTTP(swaggerRec, swaggerReq)
 
 	if middlewareCalls != 0 {
 		t.Fatalf("expected auth middleware not to be called, got %d calls", middlewareCalls)

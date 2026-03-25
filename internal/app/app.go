@@ -21,6 +21,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	httpSwagger "github.com/swaggo/http-swagger"
 )
 
 type App struct {
@@ -89,7 +90,13 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	authHandler := handler.NewAuthHandler(authUsecase, logger)
 	roomHandler := handler.NewRoomHandler(roomUsecase, logger)
 	bookingHandler := handler.NewBookingHandler(bookingUsecase, logger)
-	router := NewRouter(logger, Authenticator(logger, jwtService), infoHandler, authHandler.RegisterPublic, func(r chi.Router) {
+	registerPublicRoutes := func(r chi.Router) {
+		authHandler.RegisterPublic(r)
+		r.Get("/swagger/*", httpSwagger.Handler(
+			httpSwagger.URL("/swagger/doc.json"),
+		))
+	}
+	router := NewRouter(logger, Authenticator(logger, jwtService), infoHandler, registerPublicRoutes, func(r chi.Router) {
 		roomHandler.RegisterProtected(r)
 		bookingHandler.RegisterProtected(r)
 	})

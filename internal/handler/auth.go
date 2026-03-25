@@ -65,6 +65,18 @@ func (h *AuthHandler) RegisterPublic(r chi.Router) {
 	r.Method(http.MethodPost, "/dummyLogin", http.HandlerFunc(h.DummyLogin))
 }
 
+// Register godoc
+//
+// @Summary Регистрация пользователя
+// @Description Создаёт нового пользователя и возвращает его данные.
+// @Tags Auth
+// @Accept json
+// @Produce json
+// @Param request body SwaggerRegisterRequest true "Тело запроса регистрации"
+// @Success 201 {object} SwaggerRegisterResponse
+// @Failure 400 {object} SwaggerErrorResponse
+// @Failure 500 {object} SwaggerInternalErrorResponse
+// @Router /register [post]
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	var request registerRequest
 
@@ -104,6 +116,18 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Login godoc
+//
+// @Summary Вход пользователя
+// @Description Аутентифицирует пользователя по email и паролю.
+// @Tags Auth
+// @Accept json
+// @Produce json
+// @Param request body SwaggerLoginRequest true "Тело запроса входа"
+// @Success 200 {object} SwaggerTokenResponse
+// @Failure 401 {object} SwaggerErrorResponse
+// @Failure 500 {object} SwaggerInternalErrorResponse
+// @Router /login [post]
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var request loginRequest
 
@@ -136,6 +160,18 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// DummyLogin godoc
+//
+// @Summary Получить тестовый JWT по роли
+// @Description Возвращает фиксированный тестовый JWT для роли admin или user.
+// @Tags Auth
+// @Accept json
+// @Produce json
+// @Param request body SwaggerDummyLoginRequest true "Тело запроса dummyLogin"
+// @Success 200 {object} SwaggerTokenResponse
+// @Failure 400 {object} SwaggerErrorResponse
+// @Failure 500 {object} SwaggerInternalErrorResponse
+// @Router /dummyLogin [post]
 func (h *AuthHandler) DummyLogin(w http.ResponseWriter, r *http.Request) {
 	var request dummyLoginRequest
 

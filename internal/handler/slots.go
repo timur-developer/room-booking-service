@@ -26,6 +26,21 @@ type listSlotsResponse struct {
 	Slots []slotResponse `json:"slots"`
 }
 
+// ListAvailableSlots godoc
+//
+// @Summary Список доступных слотов
+// @Description Возвращает доступные для бронирования слоты для выбранной переговорки и UTC-даты. Пустой список возвращается, если расписания нет или на эту дату нет доступных слотов.
+// @Tags Slots
+// @Produce json
+// @Security BearerAuth
+// @Param roomId path string true "Идентификатор переговорки" format(uuid)
+// @Param date query string true "Дата в UTC в формате YYYY-MM-DD"
+// @Success 200 {object} SwaggerListSlotsResponse
+// @Failure 400 {object} SwaggerErrorResponse
+// @Failure 401 {object} SwaggerErrorResponse
+// @Failure 404 {object} SwaggerErrorResponse
+// @Failure 500 {object} SwaggerInternalErrorResponse
+// @Router /rooms/{roomId}/slots/list [get]
 func (h *RoomHandler) ListAvailableSlots(w http.ResponseWriter, r *http.Request) {
 	subject, ok := authctx.SubjectFromContext(r.Context())
 	if !ok {
