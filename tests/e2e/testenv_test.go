@@ -132,27 +132,31 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 	passwordService := platformpassword.NewService()
 	authUsecase := usecase.NewAuthUsecase(userRepo, userRepo, userRepo, passwordService, jwtService)
 	roomUsecase := usecase.NewRoomUsecase(
-		roomRepo,
-		roomRepo,
-		roomRepo,
-		roomRepo,
-		roomRepo,
-		roomRepo,
-		roomRepo,
-		roomRepo,
-		roomRepo,
+		usecase.RoomDeps{
+			RoomCreator:      roomRepo,
+			RoomReader:       roomRepo,
+			ScheduleCreator:  roomRepo,
+			ScheduleReader:   roomRepo,
+			ScheduleLister:   roomRepo,
+			SlotMaterializer: roomRepo,
+			SlotCounter:      roomRepo,
+			SlotLocker:       roomRepo,
+			SlotReader:       roomRepo,
+		},
 		txManager,
 		appClock,
 	)
 	bookingUsecase := usecase.NewBookingUsecase(
-		bookingRepo,
-		bookingRepo,
-		bookingRepo,
-		bookingRepo,
-		bookingRepo,
-		bookingRepo,
-		conferenceService,
-		bookingRepo,
+		usecase.BookingDeps{
+			BookingCreator:     bookingRepo,
+			SlotStateReader:    bookingRepo,
+			BookingCanceller:   bookingRepo,
+			BookingStateReader: bookingRepo,
+			BookingLister:      bookingRepo,
+			UserBookingLister:  bookingRepo,
+			LinkCreator:        conferenceService,
+			LinkSaver:          bookingRepo,
+		},
 		appClock,
 		logger,
 	)

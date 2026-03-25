@@ -164,14 +164,16 @@ func (s *stubBookingRepository) CreateConferenceLink(_ context.Context, bookingI
 
 func newBookingUsecaseForTests(repo *stubBookingRepository, now time.Time) BookingUsecase {
 	return NewBookingUsecase(
-		repo,
-		repo,
-		repo,
-		repo,
-		repo,
-		repo,
-		repo,
-		repo,
+		BookingDeps{
+			BookingCreator:     repo,
+			SlotStateReader:    repo,
+			BookingCanceller:   repo,
+			BookingStateReader: repo,
+			BookingLister:      repo,
+			UserBookingLister:  repo,
+			LinkCreator:        repo,
+			LinkSaver:          repo,
+		},
 		fakeClock{now: now},
 		slog.New(slog.NewJSONHandler(io.Discard, nil)),
 	)

@@ -60,6 +60,17 @@ type BookingUsecase interface {
 	CancelBooking(ctx context.Context, role, userID, bookingID string) (model.Booking, error)
 }
 
+type BookingDeps struct {
+	BookingCreator     BookingCreator
+	SlotStateReader    SlotStateReader
+	BookingCanceller   BookingCanceller
+	BookingStateReader BookingStateReader
+	BookingLister      BookingLister
+	UserBookingLister  UserBookingLister
+	LinkCreator        ConferenceLinkCreator
+	LinkSaver          BookingConferenceLinkSaver
+}
+
 type bookingUsecase struct {
 	bookingCreator     BookingCreator
 	slotStateReader    SlotStateReader
@@ -73,32 +84,21 @@ type bookingUsecase struct {
 	logger             *slog.Logger
 }
 
-func NewBookingUsecase(
-	bookingCreator BookingCreator,
-	slotStateReader SlotStateReader,
-	bookingCanceller BookingCanceller,
-	bookingStateReader BookingStateReader,
-	bookingLister BookingLister,
-	userBookingLister UserBookingLister,
-	linkCreator ConferenceLinkCreator,
-	linkSaver BookingConferenceLinkSaver,
-	clock clock.Clock,
-	logger *slog.Logger,
-) BookingUsecase {
+func NewBookingUsecase(deps BookingDeps, clk clock.Clock, logger *slog.Logger) BookingUsecase {
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
 	}
 
 	return &bookingUsecase{
-		bookingCreator:     bookingCreator,
-		slotStateReader:    slotStateReader,
-		bookingCanceller:   bookingCanceller,
-		bookingStateReader: bookingStateReader,
-		bookingLister:      bookingLister,
-		userBookingLister:  userBookingLister,
-		linkCreator:        linkCreator,
-		linkSaver:          linkSaver,
-		clock:              clock,
+		bookingCreator:     deps.BookingCreator,
+		slotStateReader:    deps.SlotStateReader,
+		bookingCanceller:   deps.BookingCanceller,
+		bookingStateReader: deps.BookingStateReader,
+		bookingLister:      deps.BookingLister,
+		userBookingLister:  deps.UserBookingLister,
+		linkCreator:        deps.LinkCreator,
+		linkSaver:          deps.LinkSaver,
+		clock:              clk,
 		logger:             logger,
 	}
 }

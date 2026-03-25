@@ -75,7 +75,16 @@ func (s *scheduleRepoStub) WithinTx(ctx context.Context, fn func(ctx context.Con
 }
 
 func newScheduleUsecaseForTests(repo *scheduleRepoStub, now time.Time) RoomUsecase {
-	return NewRoomUsecase(nil, nil, repo, nil, nil, repo, repo, repo, nil, repo, fakeClock{now: now})
+	return NewRoomUsecase(
+		RoomDeps{
+			ScheduleCreator:  repo,
+			SlotMaterializer: repo,
+			SlotCounter:      repo,
+			SlotLocker:       repo,
+		},
+		repo,
+		fakeClock{now: now},
+	)
 }
 
 func TestRoomUsecaseCreateScheduleSuccess(t *testing.T) {

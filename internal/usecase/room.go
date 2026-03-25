@@ -21,6 +21,18 @@ type RoomUsecase interface {
 	ListAvailableSlots(ctx context.Context, roomID string, date time.Time) ([]model.Slot, error)
 }
 
+type RoomDeps struct {
+	RoomCreator      RoomCreator
+	RoomReader       RoomReader
+	ScheduleCreator  ScheduleCreator
+	ScheduleReader   ScheduleReader
+	ScheduleLister   ScheduleLister
+	SlotMaterializer SlotMaterializer
+	SlotCounter      SlotCounter
+	SlotLocker       SlotGenerationLocker
+	SlotReader       SlotReader
+}
+
 type roomUsecase struct {
 	roomCreator      RoomCreator
 	roomReader       RoomReader
@@ -35,30 +47,18 @@ type roomUsecase struct {
 	clock            clock.Clock
 }
 
-func NewRoomUsecase(
-	roomCreator RoomCreator,
-	roomReader RoomReader,
-	scheduleCreator ScheduleCreator,
-	scheduleReader ScheduleReader,
-	scheduleLister ScheduleLister,
-	slotMaterializer SlotMaterializer,
-	slotCounter SlotCounter,
-	slotLocker SlotGenerationLocker,
-	slotReader SlotReader,
-	txManager TxManager,
-	clock clock.Clock,
-) RoomUsecase {
+func NewRoomUsecase(deps RoomDeps, txManager TxManager, clk clock.Clock) RoomUsecase {
 	return &roomUsecase{
-		roomCreator:      roomCreator,
-		roomReader:       roomReader,
-		scheduleCreator:  scheduleCreator,
-		scheduleReader:   scheduleReader,
-		scheduleLister:   scheduleLister,
-		slotMaterializer: slotMaterializer,
-		slotCounter:      slotCounter,
-		slotLocker:       slotLocker,
-		slotReader:       slotReader,
+		roomCreator:      deps.RoomCreator,
+		roomReader:       deps.RoomReader,
+		scheduleCreator:  deps.ScheduleCreator,
+		scheduleReader:   deps.ScheduleReader,
+		scheduleLister:   deps.ScheduleLister,
+		slotMaterializer: deps.SlotMaterializer,
+		slotCounter:      deps.SlotCounter,
+		slotLocker:       deps.SlotLocker,
+		slotReader:       deps.SlotReader,
 		txManager:        txManager,
-		clock:            clock,
+		clock:            clk,
 	}
 }

@@ -112,11 +112,30 @@ func (s *slotsRepoStub) WithinTx(ctx context.Context, fn func(ctx context.Contex
 }
 
 func newSlotsUsecaseForTests(repo *slotsRepoStub, now time.Time) RoomUsecase {
-	return NewRoomUsecase(nil, nil, nil, repo, nil, repo, repo, repo, repo, repo, fakeClock{now: now})
+	return NewRoomUsecase(
+		RoomDeps{
+			ScheduleReader:   repo,
+			SlotMaterializer: repo,
+			SlotCounter:      repo,
+			SlotLocker:       repo,
+			SlotReader:       repo,
+		},
+		repo,
+		fakeClock{now: now},
+	)
 }
 
 func newSlotWarmupUsecaseForTests(repo *slotsRepoStub, now time.Time) SlotWarmupUsecase {
-	roomUsecase := NewRoomUsecase(nil, nil, nil, nil, repo, repo, repo, repo, nil, repo, fakeClock{now: now})
+	roomUsecase := NewRoomUsecase(
+		RoomDeps{
+			ScheduleLister:   repo,
+			SlotMaterializer: repo,
+			SlotCounter:      repo,
+			SlotLocker:       repo,
+		},
+		repo,
+		fakeClock{now: now},
+	)
 	return roomUsecase.(SlotWarmupUsecase)
 }
 

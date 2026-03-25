@@ -100,5 +100,16 @@ func (s *stubRoomRepository) ListAvailableSlots(_ context.Context, roomID string
 }
 
 func newRoomUsecaseForTests(repo *stubRoomRepository, now time.Time) RoomUsecase {
-	return NewRoomUsecase(repo, repo, repo, repo, nil, repo, nil, nil, repo, nil, fakeClock{now: now})
+	return NewRoomUsecase(
+		RoomDeps{
+			RoomCreator:      repo,
+			RoomReader:       repo,
+			ScheduleCreator:  repo,
+			ScheduleReader:   repo,
+			SlotMaterializer: repo,
+			SlotReader:       repo,
+		},
+		nil,
+		fakeClock{now: now},
+	)
 }
