@@ -10,26 +10,19 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"test-backend-1-timur-developer/internal/app"
-	"test-backend-1-timur-developer/internal/handler"
-	"test-backend-1-timur-developer/internal/platform/clock"
-	platformconference "test-backend-1-timur-developer/internal/platform/conference"
-	platformjwt "test-backend-1-timur-developer/internal/platform/jwt"
-	platformpassword "test-backend-1-timur-developer/internal/platform/password"
-	platformpostgres "test-backend-1-timur-developer/internal/platform/postgres"
-	"test-backend-1-timur-developer/internal/repository"
-	"test-backend-1-timur-developer/internal/usecase"
+	"test-backend-1-timur-developer/internal/config"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -40,13 +33,37 @@ const (
 	testJWTTTL    = 24 * time.Hour
 	scheduleStart = "09:00"
 	scheduleEnd   = "10:00"
+	readinessTTL  = 10 * time.Second
 )
 
 type e2eEnv struct {
-	server  *httptest.Server
 	client  *http.Client
 	baseURL string
 	db      *pgxpool.Pool
+}
+
+type appRuntime struct {
+	done chan struct{}
+	mu   sync.Mutex
+	err  error
+}
+
+func newAppRuntime() *appRuntime {
+	return &appRuntime{done: make(chan struct{})}
+}
+
+func (r *appRuntime) finish(err error) {
+	r.mu.Lock()
+	r.err = err
+	r.mu.Unlock()
+	close(r.done)
+}
+
+func (r *appRuntime) Err() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.err
 }
 
 type tokenResponse struct {
@@ -122,69 +139,105 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 	applyMigrations(t, db)
 
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	appClock := clock.RealClock{}
-	userRepo := repository.NewUserRepository(db)
-	roomRepo := repository.NewRoomRepository(db)
-	bookingRepo := repository.NewBookingRepository(db)
-	txManager := platformpostgres.NewTxManager(db)
-	jwtService := platformjwt.NewService(testJWTSecret, testJWTTTL, appClock)
-	conferenceService := platformconference.NewService()
-	passwordService := platformpassword.NewService()
-	authUsecase := usecase.NewAuthUsecase(userRepo, userRepo, userRepo, passwordService, jwtService)
-	roomUsecase := usecase.NewRoomUsecase(
-		usecase.RoomDeps{
-			RoomCreator:      roomRepo,
-			RoomReader:       roomRepo,
-			ScheduleCreator:  roomRepo,
-			ScheduleReader:   roomRepo,
-			ScheduleLister:   roomRepo,
-			SlotMaterializer: roomRepo,
-			SlotCounter:      roomRepo,
-			SlotLocker:       roomRepo,
-			SlotReader:       roomRepo,
-		},
-		txManager,
-		appClock,
-	)
-	bookingUsecase := usecase.NewBookingUsecase(
-		usecase.BookingDeps{
-			BookingCreator:     bookingRepo,
-			SlotStateReader:    bookingRepo,
-			BookingCanceller:   bookingRepo,
-			BookingStateReader: bookingRepo,
-			BookingLister:      bookingRepo,
-			UserBookingLister:  bookingRepo,
-			LinkCreator:        conferenceService,
-			LinkSaver:          bookingRepo,
-		},
-		appClock,
-		logger,
-	)
-	infoHandler := handler.Info(logger)
-	authHandler := handler.NewAuthHandler(authUsecase, logger)
-	roomHandler := handler.NewRoomHandler(roomUsecase, logger)
-	bookingHandler := handler.NewBookingHandler(bookingUsecase, logger)
-	router := app.NewRouter(
-		logger,
-		app.Authenticator(logger, jwtService),
-		infoHandler,
-		authHandler.RegisterPublic,
-		func(r chi.Router) {
-			roomHandler.RegisterProtected(r)
-			bookingHandler.RegisterProtected(r)
-		},
-	)
-	server := httptest.NewServer(router)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		db.Close()
+		t.Fatalf("listen on dynamic test port: %v", err)
+	}
 
-	t.Cleanup(server.Close)
-	t.Cleanup(db.Close)
+	cfg := config.Config{
+		HTTPAddr:        listener.Addr().String(),
+		LogLevel:        slog.LevelInfo,
+		ShutdownTimeout: 10 * time.Second,
+		DBDSN:           dsn,
+		JWTSecret:       testJWTSecret,
+		JWTTTL:          testJWTTTL,
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	application, err := app.New(ctx, cfg, logger)
+	if err != nil {
+		cancel()
+		_ = listener.Close()
+		db.Close()
+		t.Fatalf("create app: %v", err)
+	}
+
+	runtime := newAppRuntime()
+	go func() {
+		runtime.finish(application.RunWithListener(ctx, listener))
+	}()
+
+	baseURL := "http://" + listener.Addr().String()
+	client := &http.Client{Timeout: 5 * time.Second}
+
+	t.Cleanup(func() {
+		cancel()
+
+		select {
+		case <-runtime.done:
+			if err := runtime.Err(); err != nil {
+				t.Fatalf("app runtime stopped with error: %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("timeout waiting for app shutdown")
+		}
+
+		db.Close()
+	})
+
+	waitForReady(t, client, baseURL, runtime)
 
 	return &e2eEnv{
-		server:  server,
-		client:  server.Client(),
-		baseURL: server.URL,
+		client:  client,
+		baseURL: baseURL,
 		db:      db,
 	}
+}
+
+func waitForReady(t *testing.T, client *http.Client, baseURL string, runtime *appRuntime) {
+	t.Helper()
+
+	deadline := time.Now().Add(readinessTTL)
+	var lastErr error
+
+	for time.Now().Before(deadline) {
+		select {
+		case <-runtime.done:
+			if err := runtime.Err(); err != nil {
+				t.Fatalf("app runtime stopped before readiness: %v", err)
+			}
+
+			t.Fatal("app runtime stopped before readiness without error")
+		default:
+		}
+
+		req, err := http.NewRequest(http.MethodGet, baseURL+"/_info", nil)
+		if err != nil {
+			t.Fatalf("create readiness request: %v", err)
+		}
+
+		resp, err := client.Do(req)
+		if err != nil {
+			lastErr = err
+			time.Sleep(50 * time.Millisecond)
+			continue
+		}
+
+		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			return
+		}
+
+		lastErr = fmt.Errorf("unexpected readiness status: %d", resp.StatusCode)
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	if lastErr != nil {
+		t.Fatalf("app did not become ready within %s: %v", readinessTTL, lastErr)
+	}
+
+	t.Fatalf("app did not become ready within %s", readinessTTL)
 }
 
 func openTestPool(t *testing.T, dsn string) *pgxpool.Pool {

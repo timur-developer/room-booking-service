@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"time"
 
@@ -107,13 +108,23 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 }
 
 func (a *App) Run(ctx context.Context) error {
+	return a.run(ctx, a.server.Addr, a.server.ListenAndServe)
+}
+
+func (a *App) RunWithListener(ctx context.Context, listener net.Listener) error {
+	return a.run(ctx, listener.Addr().String(), func() error {
+		return a.server.Serve(listener)
+	})
+}
+
+func (a *App) run(ctx context.Context, addr string, serve func() error) error {
 	defer a.db.Close()
 
 	errCh := make(chan error, 1)
 
 	go func() {
-		a.logger.Info("starting http server", slog.String("addr", a.server.Addr))
-		errCh <- a.server.ListenAndServe()
+		a.logger.Info("starting http server", slog.String("addr", addr))
+		errCh <- serve()
 	}()
 
 	a.startSlotWarmupWorker(ctx)
