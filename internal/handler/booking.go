@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"test-backend-1-timur-developer/internal/authctx"
+	"test-backend-1-timur-developer/internal/httpx"
 	"test-backend-1-timur-developer/internal/model"
 	"test-backend-1-timur-developer/internal/usecase"
 
@@ -95,7 +96,7 @@ func (h *BookingHandler) RegisterProtected(r chi.Router) {
 func (h *BookingHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 	subject, ok := authctx.SubjectFromContext(r.Context())
 	if !ok {
-		_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+		_ = httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
 		return
 	}
 
@@ -105,18 +106,18 @@ func (h *BookingHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 	decoder.DisallowUnknownFields()
 
 	if err := decoder.Decode(&request); err != nil {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
 	request.SlotID = strings.TrimSpace(request.SlotID)
 	if _, err := uuid.Parse(request.SlotID); err != nil {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
@@ -130,25 +131,25 @@ func (h *BookingHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, usecase.ErrForbidden):
-			_ = writeError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
+			_ = httpx.WriteError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
 			return
 		case errors.Is(err, usecase.ErrBookingInPast):
-			_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+			_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 			return
 		case errors.Is(err, model.ErrSlotNotFound):
-			_ = writeError(w, http.StatusNotFound, "SLOT_NOT_FOUND", "slot not found")
+			_ = httpx.WriteError(w, http.StatusNotFound, "SLOT_NOT_FOUND", "slot not found")
 			return
 		case errors.Is(err, usecase.ErrSlotAlreadyBooked):
-			_ = writeError(w, http.StatusConflict, "SLOT_ALREADY_BOOKED", "slot is already booked")
+			_ = httpx.WriteError(w, http.StatusConflict, "SLOT_ALREADY_BOOKED", "slot is already booked")
 			return
 		}
 
 		h.logger.Error("create booking failed", slog.Any("error", err), slog.String("slot_id", request.SlotID), slog.String("user_id", subject.UserID), slog.String("role", subject.Role))
-		_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
+		_ = httpx.WriteError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
 		return
 	}
 
-	if err := writeJSON(w, http.StatusCreated, createBookingResponse{Booking: mapBooking(booking)}); err != nil {
+	if err := httpx.WriteJSON(w, http.StatusCreated, createBookingResponse{Booking: mapBooking(booking)}); err != nil {
 		h.logger.Error("encode create booking response", slog.Any("error", err))
 	}
 }
@@ -156,25 +157,25 @@ func (h *BookingHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 func (h *BookingHandler) ListBookings(w http.ResponseWriter, r *http.Request) {
 	subject, ok := authctx.SubjectFromContext(r.Context())
 	if !ok {
-		_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+		_ = httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
 		return
 	}
 
 	page, pageSize, err := parseBookingsPagination(r)
 	if err != nil {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
 	bookings, total, err := h.bookingUsecase.ListBookings(r.Context(), subject.Role, page, pageSize)
 	if err != nil {
 		if errors.Is(err, usecase.ErrForbidden) {
-			_ = writeError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
+			_ = httpx.WriteError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
 			return
 		}
 
 		h.logger.Error("list bookings failed", slog.Any("error", err), slog.String("user_id", subject.UserID), slog.String("role", subject.Role))
-		_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
+		_ = httpx.WriteError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
 		return
 	}
 
@@ -183,7 +184,7 @@ func (h *BookingHandler) ListBookings(w http.ResponseWriter, r *http.Request) {
 		responseBookings = append(responseBookings, mapBooking(booking))
 	}
 
-	if err := writeJSON(w, http.StatusOK, listBookingsResponse{
+	if err := httpx.WriteJSON(w, http.StatusOK, listBookingsResponse{
 		Bookings: responseBookings,
 		Pagination: paginationResponse{
 			Page:     page,
@@ -198,19 +199,19 @@ func (h *BookingHandler) ListBookings(w http.ResponseWriter, r *http.Request) {
 func (h *BookingHandler) ListMyBookings(w http.ResponseWriter, r *http.Request) {
 	subject, ok := authctx.SubjectFromContext(r.Context())
 	if !ok {
-		_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+		_ = httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
 		return
 	}
 
 	bookings, err := h.bookingUsecase.ListMyBookings(r.Context(), subject.Role, subject.UserID)
 	if err != nil {
 		if errors.Is(err, usecase.ErrForbidden) {
-			_ = writeError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
+			_ = httpx.WriteError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
 			return
 		}
 
 		h.logger.Error("list my bookings failed", slog.Any("error", err), slog.String("user_id", subject.UserID), slog.String("role", subject.Role))
-		_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
+		_ = httpx.WriteError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
 		return
 	}
 
@@ -219,7 +220,7 @@ func (h *BookingHandler) ListMyBookings(w http.ResponseWriter, r *http.Request) 
 		responseBookings = append(responseBookings, mapBooking(booking))
 	}
 
-	if err := writeJSON(w, http.StatusOK, listMyBookingsResponse{Bookings: responseBookings}); err != nil {
+	if err := httpx.WriteJSON(w, http.StatusOK, listMyBookingsResponse{Bookings: responseBookings}); err != nil {
 		h.logger.Error("encode list my bookings response", slog.Any("error", err))
 	}
 }
@@ -227,13 +228,13 @@ func (h *BookingHandler) ListMyBookings(w http.ResponseWriter, r *http.Request) 
 func (h *BookingHandler) CancelBooking(w http.ResponseWriter, r *http.Request) {
 	subject, ok := authctx.SubjectFromContext(r.Context())
 	if !ok {
-		_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+		_ = httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
 		return
 	}
 
 	bookingID := strings.TrimSpace(chi.URLParam(r, "bookingId"))
 	if _, err := uuid.Parse(bookingID); err != nil {
-		_ = writeError(w, http.StatusNotFound, "BOOKING_NOT_FOUND", "booking not found")
+		_ = httpx.WriteError(w, http.StatusNotFound, "BOOKING_NOT_FOUND", "booking not found")
 		return
 	}
 
@@ -241,22 +242,22 @@ func (h *BookingHandler) CancelBooking(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, usecase.ErrBookingOwnershipForbidden):
-			_ = writeError(w, http.StatusForbidden, "FORBIDDEN", "cannot cancel another user's booking")
+			_ = httpx.WriteError(w, http.StatusForbidden, "FORBIDDEN", "cannot cancel another user's booking")
 			return
 		case errors.Is(err, usecase.ErrForbidden):
-			_ = writeError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
+			_ = httpx.WriteError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
 			return
 		case errors.Is(err, model.ErrBookingNotFound):
-			_ = writeError(w, http.StatusNotFound, "BOOKING_NOT_FOUND", "booking not found")
+			_ = httpx.WriteError(w, http.StatusNotFound, "BOOKING_NOT_FOUND", "booking not found")
 			return
 		}
 
 		h.logger.Error("cancel booking failed", slog.Any("error", err), slog.String("booking_id", bookingID), slog.String("user_id", subject.UserID), slog.String("role", subject.Role))
-		_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
+		_ = httpx.WriteError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
 		return
 	}
 
-	if err := writeJSON(w, http.StatusOK, cancelBookingResponse{Booking: mapBooking(booking)}); err != nil {
+	if err := httpx.WriteJSON(w, http.StatusOK, cancelBookingResponse{Booking: mapBooking(booking)}); err != nil {
 		h.logger.Error("encode cancel booking response", slog.Any("error", err))
 	}
 }

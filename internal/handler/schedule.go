@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"test-backend-1-timur-developer/internal/authctx"
+	"test-backend-1-timur-developer/internal/httpx"
 	"test-backend-1-timur-developer/internal/model"
 	"test-backend-1-timur-developer/internal/usecase"
 
@@ -42,13 +43,13 @@ type createScheduleResponse struct {
 func (h *RoomHandler) CreateSchedule(w http.ResponseWriter, r *http.Request) {
 	subject, ok := authctx.SubjectFromContext(r.Context())
 	if !ok {
-		_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+		_ = httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
 		return
 	}
 
 	roomID := chi.URLParam(r, "roomId")
 	if _, err := uuid.Parse(roomID); err != nil {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
@@ -58,39 +59,39 @@ func (h *RoomHandler) CreateSchedule(w http.ResponseWriter, r *http.Request) {
 	decoder.DisallowUnknownFields()
 
 	if err := decoder.Decode(&request); err != nil {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
 	if request.RoomID == "" || len(request.DaysOfWeek) == 0 || request.StartTime == "" || request.EndTime == "" {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
 	if _, err := uuid.Parse(request.RoomID); err != nil {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
 	if request.ID != nil {
 		if _, err := uuid.Parse(strings.TrimSpace(*request.ID)); err != nil {
-			_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+			_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 			return
 		}
 	}
 
 	if roomID != request.RoomID {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
 	if !timeOfDayPattern.MatchString(request.StartTime) || !timeOfDayPattern.MatchString(request.EndTime) {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
@@ -105,25 +106,25 @@ func (h *RoomHandler) CreateSchedule(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, usecase.ErrForbidden):
-			_ = writeError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
+			_ = httpx.WriteError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
 			return
 		case errors.Is(err, usecase.ErrInvalidSchedule):
-			_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+			_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 			return
 		case errors.Is(err, model.ErrRoomNotFound):
-			_ = writeError(w, http.StatusNotFound, "ROOM_NOT_FOUND", "room not found")
+			_ = httpx.WriteError(w, http.StatusNotFound, "ROOM_NOT_FOUND", "room not found")
 			return
 		case errors.Is(err, model.ErrScheduleExists):
-			_ = writeError(w, http.StatusConflict, "SCHEDULE_EXISTS", "schedule for this room already exists and cannot be changed")
+			_ = httpx.WriteError(w, http.StatusConflict, "SCHEDULE_EXISTS", "schedule for this room already exists and cannot be changed")
 			return
 		}
 
 		h.logger.Error("create schedule failed", slog.Any("error", err), slog.String("room_id", roomID), slog.String("user_id", subject.UserID), slog.String("role", subject.Role))
-		_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
+		_ = httpx.WriteError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
 		return
 	}
 
-	if err := writeJSON(w, http.StatusCreated, createScheduleResponse{Schedule: mapSchedule(schedule)}); err != nil {
+	if err := httpx.WriteJSON(w, http.StatusCreated, createScheduleResponse{Schedule: mapSchedule(schedule)}); err != nil {
 		h.logger.Error("encode create schedule response", slog.Any("error", err))
 	}
 }

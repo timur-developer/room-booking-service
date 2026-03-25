@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"test-backend-1-timur-developer/internal/authctx"
+	"test-backend-1-timur-developer/internal/httpx"
 	"test-backend-1-timur-developer/internal/model"
 	"test-backend-1-timur-developer/internal/usecase"
 )
@@ -38,7 +39,7 @@ type listRoomsResponse struct {
 func (h *RoomHandler) CreateRoom(w http.ResponseWriter, r *http.Request) {
 	subject, ok := authctx.SubjectFromContext(r.Context())
 	if !ok {
-		_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+		_ = httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
 		return
 	}
 
@@ -48,33 +49,33 @@ func (h *RoomHandler) CreateRoom(w http.ResponseWriter, r *http.Request) {
 	decoder.DisallowUnknownFields()
 
 	if err := decoder.Decode(&request); err != nil {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
 	if strings.TrimSpace(request.Name) == "" {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
 	room, err := h.roomUsecase.CreateRoom(r.Context(), subject.Role, request.Name, request.Description, request.Capacity)
 	if err != nil {
 		if errors.Is(err, usecase.ErrForbidden) {
-			_ = writeError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
+			_ = httpx.WriteError(w, http.StatusForbidden, "FORBIDDEN", "forbidden")
 			return
 		}
 
 		h.logger.Error("create room failed", slog.Any("error", err), slog.String("user_id", subject.UserID), slog.String("role", subject.Role))
-		_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
+		_ = httpx.WriteError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
 		return
 	}
 
-	if err := writeJSON(w, http.StatusCreated, createRoomResponse{Room: mapRoom(room)}); err != nil {
+	if err := httpx.WriteJSON(w, http.StatusCreated, createRoomResponse{Room: mapRoom(room)}); err != nil {
 		h.logger.Error("encode create room response", slog.Any("error", err))
 	}
 }
@@ -82,14 +83,14 @@ func (h *RoomHandler) CreateRoom(w http.ResponseWriter, r *http.Request) {
 func (h *RoomHandler) ListRooms(w http.ResponseWriter, r *http.Request) {
 	subject, ok := authctx.SubjectFromContext(r.Context())
 	if !ok {
-		_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+		_ = httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
 		return
 	}
 
 	rooms, err := h.roomUsecase.ListRooms(r.Context())
 	if err != nil {
 		h.logger.Error("list rooms failed", slog.Any("error", err), slog.String("user_id", subject.UserID), slog.String("role", subject.Role))
-		_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
+		_ = httpx.WriteError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
 		return
 	}
 
@@ -98,7 +99,7 @@ func (h *RoomHandler) ListRooms(w http.ResponseWriter, r *http.Request) {
 		responseRooms = append(responseRooms, mapRoom(room))
 	}
 
-	if err := writeJSON(w, http.StatusOK, listRoomsResponse{Rooms: responseRooms}); err != nil {
+	if err := httpx.WriteJSON(w, http.StatusOK, listRoomsResponse{Rooms: responseRooms}); err != nil {
 		h.logger.Error("encode list rooms response", slog.Any("error", err))
 	}
 }

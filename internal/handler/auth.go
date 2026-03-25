@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"test-backend-1-timur-developer/internal/httpx"
 	"test-backend-1-timur-developer/internal/model"
 	"test-backend-1-timur-developer/internal/usecase"
 
@@ -68,7 +69,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	var request registerRequest
 
 	if err := decodeStrictJSON(r.Body, &request); err != nil {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
@@ -76,12 +77,12 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	request.Role = strings.TrimSpace(request.Role)
 
 	if request.Email == "" || strings.TrimSpace(request.Password) == "" || !isValidEmail(request.Email) {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
 	if _, ok := model.ParseRole(request.Role); !ok {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
@@ -89,16 +90,16 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, usecase.ErrInvalidRole), errors.Is(err, model.ErrUserEmailAlreadyExists):
-			_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+			_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 			return
 		}
 
 		h.logger.Error("register failed", slog.Any("error", err), slog.String("email", request.Email), slog.String("role", request.Role))
-		_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
+		_ = httpx.WriteError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
 		return
 	}
 
-	if err := writeJSON(w, http.StatusCreated, registerResponse{User: mapUser(user)}); err != nil {
+	if err := httpx.WriteJSON(w, http.StatusCreated, registerResponse{User: mapUser(user)}); err != nil {
 		h.logger.Error("encode register response", slog.Any("error", err))
 	}
 }
@@ -107,30 +108,30 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var request loginRequest
 
 	if err := decodeStrictJSON(r.Body, &request); err != nil {
-		_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid credentials")
+		_ = httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid credentials")
 		return
 	}
 
 	request.Email = strings.TrimSpace(request.Email)
 
 	if request.Email == "" || strings.TrimSpace(request.Password) == "" || !isValidEmail(request.Email) {
-		_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid credentials")
+		_ = httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid credentials")
 		return
 	}
 
 	token, err := h.authUsecase.Login(r.Context(), request.Email, request.Password)
 	if err != nil {
 		if errors.Is(err, usecase.ErrInvalidCredentials) {
-			_ = writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid credentials")
+			_ = httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid credentials")
 			return
 		}
 
 		h.logger.Error("login failed", slog.Any("error", err), slog.String("email", request.Email))
-		_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
+		_ = httpx.WriteError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
 		return
 	}
 
-	if err := writeJSON(w, http.StatusOK, dummyLoginResponse{Token: token}); err != nil {
+	if err := httpx.WriteJSON(w, http.StatusOK, dummyLoginResponse{Token: token}); err != nil {
 		h.logger.Error("encode login response", slog.Any("error", err))
 	}
 }
@@ -139,29 +140,29 @@ func (h *AuthHandler) DummyLogin(w http.ResponseWriter, r *http.Request) {
 	var request dummyLoginRequest
 
 	if err := decodeStrictJSON(r.Body, &request); err != nil {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
 	request.Role = strings.TrimSpace(request.Role)
 	if _, ok := model.ParseRole(request.Role); !ok {
-		_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+		_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 		return
 	}
 
 	token, err := h.authUsecase.DummyLogin(r.Context(), request.Role)
 	if err != nil {
 		if errors.Is(err, usecase.ErrInvalidRole) {
-			_ = writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
+			_ = httpx.WriteError(w, http.StatusBadRequest, errorCodeInvalidRequest, "invalid request")
 			return
 		}
 
 		h.logger.Error("dummy login failed", slog.Any("error", err), slog.String("role", request.Role))
-		_ = writeError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
+		_ = httpx.WriteError(w, http.StatusInternalServerError, errorCodeInternal, "internal server error")
 		return
 	}
 
-	if err := writeJSON(w, http.StatusOK, dummyLoginResponse{Token: token}); err != nil {
+	if err := httpx.WriteJSON(w, http.StatusOK, dummyLoginResponse{Token: token}); err != nil {
 		h.logger.Error("encode dummy login response", slog.Any("error", err))
 	}
 }

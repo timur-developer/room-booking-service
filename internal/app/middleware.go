@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -12,6 +11,7 @@ import (
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
 
 	"test-backend-1-timur-developer/internal/authctx"
+	"test-backend-1-timur-developer/internal/httpx"
 	platformjwt "test-backend-1-timur-developer/internal/platform/jwt"
 )
 
@@ -71,25 +71,25 @@ func Authenticator(logger *slog.Logger, parser tokenParser) func(http.Handler) h
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			header := strings.TrimSpace(r.Header.Get("Authorization"))
 			if header == "" {
-				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+				_ = httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
 				return
 			}
 
 			parts := strings.SplitN(header, " ", 2)
 			if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || strings.TrimSpace(parts[1]) == "" {
-				writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+				_ = httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
 				return
 			}
 
 			claims, err := parser.ParseToken(parts[1])
 			if err != nil {
 				if errors.Is(err, platformjwt.ErrInvalidToken) {
-					writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+					_ = httpx.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
 					return
 				}
 
 				logger.Error("parse token failed", slog.Any("error", err))
-				writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error")
+				_ = httpx.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error")
 				return
 			}
 
@@ -101,24 +101,4 @@ func Authenticator(logger *slog.Logger, parser tokenParser) func(http.Handler) h
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
-}
-
-type errorResponse struct {
-	Error errorBody `json:"error"`
-}
-
-type errorBody struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-func writeError(w http.ResponseWriter, status int, code, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(errorResponse{
-		Error: errorBody{
-			Code:    code,
-			Message: message,
-		},
-	})
 }
